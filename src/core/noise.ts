@@ -5,6 +5,9 @@ export class Rng {
   constructor(seed = 1) {
     this.s = seed >>> 0 || 1;
   }
+  /** Save / restore the stream position (lets late additions draw numbers without reshuffling what follows). */
+  get state(): number { return this.s; }
+  set state(v: number) { this.s = v; }
   next(): number {
     let t = (this.s += 0x6d2b79f5);
     t = Math.imul(t ^ (t >>> 15), t | 1);

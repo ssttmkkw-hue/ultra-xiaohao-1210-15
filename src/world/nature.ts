@@ -160,6 +160,32 @@ export function buildNature(): NatureResult {
     placeRock('chunk', x + rng.range(-0.4, 0.4), cz + rng.range(-0.2, 0.9), s, rng.chance(0.5), 0, heightAt(x, cz + 0.2) - s * 0.35, false, rng.range(1.0, 1.5));
     if (rng.chance(0.55)) placeRock(rng.chance(0.5) ? 'boulder' : 'slab', x + rng.range(-1, 1), cz + rng.range(2.2, 4.2), rng.range(0.5, 1.2), true);
   }
+  // the ramp cut: chunks shoring up both embankments so the cut isn't a bare textured slope
+  {
+    const keep = rng.state; // don't disturb the hand-checked scatter that follows
+    rng.state = 90417;
+    const ramp = pathSamples('deep').filter((q) => q[1] < -18.5 && q[1] > -29.5);
+    let acc = 0;
+    for (let i = 1; i < ramp.length - 1; i++) {
+      acc += Math.hypot(ramp[i][0] - ramp[i - 1][0], ramp[i][1] - ramp[i - 1][1]);
+      if (acc < 1.6) continue;
+      acc = 0;
+      const tx = ramp[i + 1][0] - ramp[i - 1][0], tz = ramp[i + 1][1] - ramp[i - 1][1];
+      const tl = Math.hypot(tx, tz) || 1;
+      for (const side of [-1, 1]) {
+        let best = 0, bx = 0, bz = 0;
+        for (let d = 2.3; d <= 5.2; d += 0.3) {
+          const x = ramp[i][0] + (-tz / tl) * d * side, z = ramp[i][1] + (tx / tl) * d * side;
+          const sl = slopeAt(x, z);
+          if (sl > best) { best = sl; bx = x; bz = z; }
+        }
+        if (best < 0.33 || nearPath(bx, bz, 1.3) > 0.08) continue;
+        const sz = rng.range(0.85, 1.5);
+        placeRock(rng.chance(0.7) ? 'chunk' : 'boulder', bx + rng.range(-0.2, 0.2), bz + rng.range(-0.2, 0.2), sz, rng.chance(0.5), 0, heightAt(bx, bz) - sz * 0.32, false, rng.range(0.9, 1.3));
+      }
+    }
+    rng.state = keep;
+  }
   // flanking the waterfall
   for (const [x, z, s] of [[21.2, -21.2, 2.4], [26.9, -21.4, 2.6], [20.6, -19.4, 1.3], [27.6, -19.2, 1.5], [22.2, -22.6, 1.8], [25.8, -22.8, 1.9]] as const) {
     placeRock('chunk', x, z, s, true, 0, heightAt(x, z) - s * 0.3, false, 1.4);
