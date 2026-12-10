@@ -26,6 +26,8 @@ export class Physics {
   private grid = new Map<number, Collider[]>();
   dynamics: DynCollider[] = [];
   decks: Deck[] = [];
+  /** gameplay gates: return true to forbid standing at (x, z) */
+  blockers: Array<(x: number, z: number) => boolean> = [];
   /** extra circular regions with their own footstep surface (ruin paving, plaza stone...) */
   surfaces: Array<{ x: number; z: number; r: number; s: Surface }> = [];
 
@@ -85,6 +87,7 @@ export class Physics {
   }
   walkable(x: number, z: number, radius = 0): boolean {
     if (Math.abs(x) > BOUNDS || Math.abs(z) > BOUNDS) return false;
+    for (const b of this.blockers) if (b(x, z)) return false;
     if (this.deckAt(x, z)) return true;
     if (slopeAt(x, z) > 0.95) return false;
     const s = waterSurfaceAt(x, z);

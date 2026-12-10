@@ -83,6 +83,11 @@ const CSS = /* css */ `
 .ending h2 { font-weight: 500; font-size: clamp(34px, 6vw, 70px); letter-spacing: .4em; margin: 0 0 0 .4em; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
 .ending p { font-size: 16px; line-height: 2.2; letter-spacing: .16em; opacity: .92; margin: 18px 0 0; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
 .ending .again { margin-top: 30px; letter-spacing: .5em; font-size: 15px; cursor: pointer; animation: breathe 2.4s ease-in-out infinite; }
+.boss { position: absolute; left: 50%; bottom: 7.5%; width: min(520px, 70vw); transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity .8s; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.boss.on { opacity: 1; }
+.boss b { display: block; font-weight: 500; font-size: 15px; letter-spacing: .5em; margin-bottom: 7px; padding-left: .5em; }
+.boss .bar { height: 7px; background: rgba(14,18,15,.6); box-shadow: 0 0 0 1px rgba(233,198,107,.6); padding: 1.5px; }
+.boss .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #d9853a, #f0d68c); transition: width .25s ease; }
 .touch { position: absolute; inset: 0; display: none; }
 .touch.on { display: block; }
 .stick { position: absolute; left: max(26px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; border: 1.5px solid rgba(244,236,216,.35); background: rgba(16,22,16,.22); pointer-events: auto; touch-action: none; }
@@ -126,6 +131,7 @@ export class UI {
   private pauseEl: HTMLElement;
   private endingEl: HTMLElement;
   private touchEl: HTMLElement;
+  private bossEl!: HTMLElement;
   private lastHealth = -1;
   private areaTimer = 0;
   dialogActive = false;
@@ -154,6 +160,7 @@ export class UI {
 <div class="area"><h2></h2><div class="rule"></div><p></p></div>
 <div class="item"><small>获 得</small><b></b><span></span></div>
 <div class="bars"><i></i><i></i></div>
+<div class="boss"><b></b><div class="bar"><i></i></div></div>
 <div class="dialog"><div class="who"></div><div class="text"></div><div class="more">▼</div></div>
 <div class="touch"><div class="stick"><i></i></div><div class="tbtn atk">斩</div><div class="tbtn rol">闪</div><div class="tbtn act">触</div><div class="tbtn pse">Ⅱ</div></div>
 <div class="ending"><h2>泉 音 复 苏</h2><p></p><div class="again">— 继续在山谷中漫步 —</div></div>
@@ -170,6 +177,7 @@ export class UI {
     this.hud = q('.hud'); this.hearts = q('.hearts'); this.runesEl = q('.runes'); this.dewEl = q('.dew span'); this.objectiveEl = q('.objective');
     this.promptEl = q('.prompt'); this.areaEl = q('.area'); this.dialogEl = q('.dialog'); this.itemEl = q('.item'); this.barsEl = q('.bars');
     this.fadeEl = q('.fade'); this.titleEl = q('.title'); this.loadingEl = q('.loading'); this.pauseEl = q('.pause'); this.endingEl = q('.ending'); this.touchEl = q('.touch');
+    this.bossEl = q('.boss');
 
     // pause menu wiring
     this.pauseEl.querySelectorAll<HTMLElement>('.opt').forEach((el) =>
@@ -287,6 +295,13 @@ export class UI {
     this.itemEl.classList.add('on');
     await new Promise((r) => setTimeout(r, hold * 1000));
     this.itemEl.classList.remove('on');
+  }
+  boss(name: string | null, frac: number) {
+    this.bossEl.classList.toggle('on', !!name);
+    if (name) {
+      (this.bossEl.querySelector('b') as HTMLElement).textContent = name;
+      (this.bossEl.querySelector('.bar i') as HTMLElement).style.width = `${Math.round(frac * 100)}%`;
+    }
   }
   showEnding(text: string) {
     (this.endingEl.querySelector('p') as HTMLElement).innerHTML = text;

@@ -56,8 +56,8 @@ export interface NatureResult {
 
 /** Areas that must stay free of trees/rocks: x, z, r */
 export const KEEPOUT: Array<[number, number, number]> = [
-  [SPOT.plaza.x, SPOT.plaza.y, 6], [SPOT.elderHouse.x, SPOT.elderHouse.y, 6.5], [SPOT.bakery.x, SPOT.bakery.y, 6], [SPOT.workshop.x, SPOT.workshop.y, 5.5],
-  [SPOT.mill.x, SPOT.mill.y, 5.5], [SPOT.well.x, SPOT.well.y, 2.2], [SPOT.bridge.x, SPOT.bridge.y, 5], [SPOT.pier.x, SPOT.pier.y, 3.5],
+  [SPOT.plaza.x, SPOT.plaza.y, 6], [SPOT.elderHouse.x, SPOT.elderHouse.y, 6.5], [SPOT.bakery.x, SPOT.bakery.y, 6.6], [SPOT.workshop.x, SPOT.workshop.y, 6.6],
+  [SPOT.mill.x, SPOT.mill.y, 5.2], [SPOT.well.x, SPOT.well.y, 2.2], [SPOT.bridge.x, SPOT.bridge.y, 5], [SPOT.pier.x, SPOT.pier.y, 3.5],
   [SPOT.ruinCourt.x, SPOT.ruinCourt.y - 1, 13], [SPOT.puzzle.x, SPOT.puzzle.y, 6.5], [SPOT.statue.x, SPOT.statue.y, 3.4], [SPOT.start.x, SPOT.start.y, 3],
   [SPOT.ruinGate.x, SPOT.ruinGate.y, 4], [SPOT.grove.x, SPOT.grove.y, 3.2], [SPOT.meadow.x, SPOT.meadow.y, 3], [SPOT.island.x, SPOT.island.y, 1.2],
   [SPOT.waterfall.x, SPOT.waterfall.y, 4], [SPOT.ancientTree.x, SPOT.ancientTree.y, 5.5], [SPOT.heartTree.x, SPOT.heartTree.y, 3],
@@ -100,7 +100,7 @@ export function buildNature(): NatureResult {
   // ------------------------------------------------------------ hero trees (hand placed)
   placeTree(makeOak(101, 1.75, FOLIAGE.oak, 0, 1.25), SPOT.heartTree.x, SPOT.heartTree.y, 1, 0.6);
   placeTree(makeAncient(77), SPOT.ancientTree.x, SPOT.ancientTree.y, 1, 0);
-  const blossoms: Array<[number, number, number]> = [[-14.6, 17.4, 0.85], [12.8, 12.2, 0.8], [33.5, 2.2, 0.9], [18.6, 27.2, 0.75], [-4.5, 27.5, 0.7], [39.5, 9.5, 0.8]];
+  const blossoms: Array<[number, number, number]> = [[-14.6, 17.4, 0.85], [12.8, 12.2, 0.8], [33.5, 2.2, 0.9], [21.0, 28.9, 0.75], [-5.4, 31.4, 0.7], [39.5, 9.5, 0.8]];
   blossoms.forEach(([x, z, s], i) => placeTree(makeBlossom(200 + i, s), x, z));
   const willows: Array<[number, number, number]> = [[17.6, 36.4, 1.05], [31.6, 37.4, 0.8], [19.4, -13.2, 0.95], [38.5, 34.5, 1.0]];
   willows.forEach(([x, z, s], i) => placeTree(makeWillow(300 + i, s), x, z));
@@ -129,7 +129,7 @@ export function buildNature(): NatureResult {
       const plateau = isPlateau(x, z);
       // don't let canopies hide walkable paths: the patch of ground a crown covers on screen lies north of the trunk
       if (!rim) {
-        const cover = nearPath(x, z - 4.2, 2.6);
+        const cover = Math.max(nearPath(x, z - 4.2, 2.6), nearPath(x, z - 2.2, 1.8), nearPath(x, z - 6.4, 2.2));
         if (cover > 0.25 && rng.next() < 0.9) continue;
       }
       const piney = clamp(smoothstep(-20, -45, x) * 0.5 + (rim ? 0.45 : 0) + (plateau ? 0.6 : 0) + smoothstep(-5, -20, z) * 0.25);

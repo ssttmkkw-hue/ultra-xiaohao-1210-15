@@ -1,0 +1,417 @@
+// World assembly: places the village, bridge, pier, props and the ruin site onto the terrain layout, registers
+// collision, decks, lights and smoke, and exposes the interactive pieces (gate, spring, plates...) to gameplay.
+import * as THREE from 'three';
+import { SPOT, heightAt, WATER, pathSamples, isPlateau } from './layout';
+import * as B from './buildings';
+import * as R from './ruins';
+import { stampOcclusion, stampOcclusionBox } from './terrain';
+import { mats } from '../art/materials';
+import { textures } from '../art/textures';
+import { PAL } from '../art/style';
+import type { Built, Collider, PointLightDef } from './types';
+import { Physics, transformCollider, DynCollider } from '../game/physics';
+import { makeFlame } from '../game/fx';
+import type { PuffSource } from './life';
+
+export interface LightRef extends PointLightDef {
+  /** 0..1 gameplay-driven level (lanterns start unlit) */
+  level: number;
+}
+export interface Lantern {
+  pos: THREE.Vector3;
+  lit: boolean;
+  setLit(on: boolean): void;
+}
+export interface Brazier {
+  pos: THREE.Vector3;
+  setLit(t: number): void;
+}
+export interface Sign {
+  pos: THREE.Vector3;
+  title: string;
+  lines: string[];
+}
+export interface World {
+  group: THREE.Group;
+  lights: LightRef[];
+  lanterns: Lantern[];
+  braziers: Brazier[];
+  signs: Sign[];
+  smoke: PuffSource[];
+  gate: { pos: THREE.Vector3; rot: number; door: DynCollider; setOpen(t: number): void; setRuneLit(i: number, t: number): void };
+  spring: { pos: THREE.Vector3; sockets: THREE.Vector3[]; setAwake(t: number): void; setSocketLit(i: number, t: number): void; bud: THREE.Vector3 };
+  statue: { pos: THREE.Vector3; setAwake(t: number): void };
+  plates: Array<{ pos: THREE.Vector3; cell: [number, number]; setPressed(t: number): void }>;
+  puzzle: { origin: THREE.Vector2; cell: number };
+  pedestals: { forest: { pos: THREE.Vector3; socket: THREE.Vector3; setLit(t: number): void }; stone: { pos: THREE.Vector3; socket: THREE.Vector3; setLit(t: number): void } };
+  /** named world-space points for NPCs, chests and so on */
+  spots: Record<string, THREE.Vector3>;
+  potSpots: Array<[number, number, number]>;
+  update(time: number, dt: number): void;
+  /** fades the small pool of real point lights toward the lights nearest the focus */
+  updateLights(focus: THREE.Vector3, restore: number, dt: number): void;
+}
+
+const POOL = 5;
+
+export function buildWorld(physics: Physics): World {
+  const group = new THREE.Group();
+  group.name = 'world';
+  const M = mats();
+  const lights: LightRef[] = [];
+  const smoke: PuffSource[] = [];
+  const updates: Array<(t: number, dt: number) => void> = [];
+  const spots: Record<string, THREE.Vector3> = {};
+  const signs: Sign[] = [];
+  const lanterns: Lantern[] = [];
+  const braziers: Brazier[] = [];
+
+  interface PlaceOpts { y?: number; sink?: number; scale?: number; occlude?: number; noCollide?: boolean; lightLevel?: number }
+  const place = (b: Built, x: number, z: number, rot = 0, o: PlaceOpts = {}) => {
+    const y = o.y ?? heightAt(x, z) - (o.sink ?? 0);
+    b.group.position.set(x, y, z);
+    b.group.rotation.y = rot;
+    if (o.scale) b.group.scale.setScalar(o.scale);
+    b.group.updateMatrixWorld(true);
+    group.add(b.group);
+    if (!o.noCollide) physics.addStatics(b.colliders, b.group.matrixWorld);
+    const refs: LightRef[] = [];
+    for (const l of b.lights ?? []) {
+      const ref: LightRef = { ...l, pos: l.pos.clone().applyMatrix4(b.group.matrixWorld), level: o.lightLevel ?? 1 };
+      lights.push(ref);
+      refs.push(ref);
+    }
+    for (const s of b.smoke ?? []) smoke.push({ pos: s.clone().applyMatrix4(b.group.matrixWorld), kind: 'smoke' });
+    if (b.update) updates.push(b.update);
+    if (b.footprint && o.occlude !== 0) stampOcclusionBox(x, z, b.footprint.hw + 0.25, b.footprint.hd + 0.25, rot, o.occlude ?? 0.62, 1.1);
+    const anchor = (name: string) => (b.anchors?.[name] ?? new THREE.Vector3()).clone().applyMatrix4(b.group.matrixWorld);
+    return { built: b, anchor, lights: refs, group: b.group };
+  };
+  const wpt = (x: number, z: number, dy = 0) => new THREE.Vector3(x, heightAt(x, z) + dy, z);
+
+  // ================================================================ village
+  const elder = place(B.buildHouse('elder'), SPOT.elderHouse.x, SPOT.elderHouse.y, 0);
+  const bakery = place(B.buildHouse('bakery'), SPOT.bakery.x, SPOT.bakery.y, 0);
+  const workshop = place(B.buildHouse('workshop'), SPOT.workshop.x, SPOT.workshop.y, 0.06);
+  const mill = place(B.buildHouse('mill'), SPOT.mill.x, SPOT.mill.y, 0, { y: -0.22 });
+  spots.elderDoor = elder.anchor('door');
+  spots.bakeryDoor = bakery.anchor('door');
+  spots.bakeryStall = bakery.anchor('stall');
+  spots.workshopDoor = workshop.anchor('door');
+  spots.workshopBench = workshop.anchor('bench');
+  spots.millDoor = mill.anchor('door');
+  spots.millWheel = mill.anchor('wheel');
+
+  const well = place(B.buildWell(), SPOT.well.x, SPOT.well.y, 0.3);
+  spots.well = well.anchor('use');
+  stampOcclusion(SPOT.well.x, SPOT.well.y, 1.6, 0.5);
+
+  // bridge over the stream
+  {
+    const L = 6.8, bx = SPOT.bridge.x, bz = SPOT.bridge.y;
+    const base = (heightAt(bx - L / 2 - 0.2, bz) + heightAt(bx + L / 2 + 0.2, bz)) / 2 - 0.03;
+    place(B.buildBridge(L), bx, bz, 0, { y: base, occlude: 0 });
+    physics.decks.push({ x: bx, z: bz, hw: L / 2 + 0.15, hd: 0.98, rot: 0, height: (lx) => base + B.bridgeDeckY(lx, L) + 0.02, surface: 'wood' });
+    stampOcclusion(bx - L / 2, bz, 1.4, 0.4);
+    stampOcclusion(bx + L / 2, bz, 1.4, 0.4);
+  }
+  // fishing pier into the lake
+  {
+    const len = 6.4, rot = -0.62, py = WATER + 0.14;
+    const p = place(B.buildPier(len), SPOT.pier.x, SPOT.pier.y, rot, { y: py, occlude: 0 });
+    const c = new THREE.Vector3(len / 2, 0, 0).applyMatrix4(p.group.matrixWorld);
+    physics.decks.push({ x: c.x, z: c.z, hw: len / 2 + 0.1, hd: 0.8, rot, height: () => py + B.PIER_DECK_Y, surface: 'wood' });
+    spots.pierEnd = p.anchor('end');
+  }
+
+  // fences (world-space polylines)
+  const fence = (pts: Array<[number, number]>) => {
+    const b = B.buildFence(pts.map(([x, z]) => [x, heightAt(x, z), z] as [number, number, number]));
+    group.add(b.group);
+    physics.addStatics(b.colliders);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const n = Math.ceil(Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) / 1.2);
+      for (let k = 0; k <= n; k++) stampOcclusion(pts[i][0] + ((pts[i + 1][0] - pts[i][0]) * k) / n, pts[i][1] + ((pts[i + 1][1] - pts[i][1]) * k) / n, 0.55, 0.22);
+    }
+  };
+  fence([[-14.4, 19.2], [-18.3, 19.5], [-18.6, 26.3], [-15.0, 26.7]]);
+  fence([[-15.0, 30.5], [-10.8, 30.6], [-10.5, 28.0]]);
+  fence([[14.7, 2.9], [18.1, 3.2], [18.4, 9.8], [15.0, 9.9]]);
+  fence([[-4.4, 20.3], [-1.5, 20.5], [-1.3, 24.4]]);
+  fence([[2.6, 36.2], [2.9, 41.5], [3.4, 46.5]]);
+  fence([[-2.4, 43.5], [-2.2, 48.5]]);
+  fence([[30.2, 14.4], [33.8, 12.9], [36.6, 10.2]]);
+  fence([[-17.2, 14.9], [-20.6, 12.6]]);
+
+  // lanterns (unlit at first – the hero can light them)
+  const lanternAt = (x: number, z: number, rot: number) => {
+    const p = place(B.buildLantern(), x, z, rot, { lightLevel: 0 });
+    let glass: THREE.MeshStandardMaterial | null = null;
+    p.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.material === M.lanternGlow) {
+        glass = M.lanternGlow.clone();
+        glass.emissiveIntensity = 0.04;
+        m.material = glass;
+      }
+    });
+    const flame = makeFlame(0.2);
+    flame.position.copy(p.anchor('flame'));
+    flame.position.y -= 0.1;
+    flame.visible = false;
+    group.add(flame);
+    const lan: Lantern = {
+      pos: wpt(x, z),
+      lit: false,
+      setLit(on) {
+        this.lit = on;
+        if (glass) glass.emissiveIntensity = on ? 3.0 : 0.04;
+        flame.visible = on;
+        for (const l of p.lights) l.level = on ? 1 : 0;
+      },
+    };
+    lanterns.push(lan);
+    stampOcclusion(x, z, 0.5, 0.3);
+    return lan;
+  };
+  lanternAt(2.6, 13.2, -0.6);
+  lanternAt(-2.4, 20.0, 2.4);
+  lanternAt(18.4, 13.9, 0.3);
+  lanternAt(2.2, 33.6, -0.4);
+  lanternAt(-16.4, 14.2, 2.2);
+
+  // sign posts
+  const signAt = (x: number, z: number, rot: number, title: string, lines: string[]) => {
+    const p = place(B.buildSignpost(), x, z, rot);
+    signs.push({ pos: p.anchor('read'), title, lines });
+    stampOcclusion(x, z, 0.5, 0.3);
+  };
+  signAt(1.9, 21.6, 0.2, '路牌', ['← 西：林间小径 · 古树', '→ 东：木桥 · 花甸 · 镜湖', '↑ 北：听风石像 · 遗迹坡道']);
+  signAt(-14.0, 10.9, 0.5, '路牌', ['前方：向阳林。', '林中荆棘精出没，挥剑要果断。']);
+  signAt(34.6, 8.0, -0.3, '路牌', ['↑ 北：瀑布潭', '↓ 南：镜湖东岸 —— 水浅处可涉水而行。']);
+  signAt(-8.4, -19.6, 0.4, '石碑旁的木牌', ['坡道尽头是心泉遗迹。', '古门只为携符文者开启。']);
+
+  // village dressing
+  const prop = (b: Built, x: number, z: number, rot = 0, o: PlaceOpts = {}) => {
+    const p = place(b, x, z, rot, o);
+    if (!b.footprint) stampOcclusion(x, z, 0.7, 0.3);
+    return p;
+  };
+  spots.stall = new THREE.Vector3(-3.0, heightAt(-3.0, 12.3), 12.3);
+  prop(B.buildMarketStall(), -3.0, 12.3, 0.22);
+  prop(B.buildBench(), -3.7, 18.3, Math.PI / 2 + 0.2);
+  prop(B.buildBench(), 4.4, 20.9, -0.5);
+  prop(B.buildFlagPole(PAL.heroScarf), -1.9, 13.2, 0.3);
+  prop(B.buildCart(), 4.6, 26.3, 0.5);
+  prop(B.buildHaystack(), 6.4, 28.2, 0.2);
+  prop(B.buildHaystack(), 7.6, 26.6, 1.3, { scale: 0.85 });
+  prop(B.buildWoodpile(), -18.6, 3.9, 0.2);
+  prop(B.buildClothesline(4.2), -11.6, 16.6, 0.12);
+  prop(B.buildScarecrow(), -17.4, 22.9, 0.5);
+  prop(B.buildBeehive(), 31.4, 0.6, 0.6);
+  prop(B.buildBeehive(), 30.2, 2.4, 0.2);
+  const barrels: Array<[number, number, number]> = [[4.1, 10.4, 1], [14.5, 11.4, 2], [-7.2, 9.6, 3], [-3.9, 26.9, 4], [16.3, 26.2, 5], [16.9, 25.4, 6], [15.4, 30.4, 7]];
+  barrels.forEach(([x, z, s]) => prop(B.buildBarrel(s), x, z, s * 1.3));
+  const crates: Array<[number, number, number]> = [[4.8, 11.1, 1], [-6.4, 10.3, 2], [15.2, 12.1, 3], [-1.6, 12.9, 4], [14.6, 29.8, 5], [-19.2, 8.2, 6]];
+  crates.forEach(([x, z, s]) => prop(B.buildCrate(s), x, z, s * 0.7));
+  // breakable pots are spawned by gameplay at these spots: x, z, variant
+  const potSpots: Array<[number, number, number]> = [
+    [5.5, 11.6, 0], [6.1, 12.3, 1], [-4.2, 27.6, 0], [-12.2, 26.9, 2], [-11.5, 27.3, 0], [-9.8, 9.7, 1], [-10.6, 10.2, 2], [13.2, 12.4, 0],
+    [17.2, 27.5, 1], [-4.4, 13.6, 2], [-1.2, 11.4, 0], [3.6, 23.6, 1],
+    [-24.2, -6.4, 0], [-30.6, -3.2, 1], [-38.2, 24.2, 2], [-40.4, 22.8, 0], [36.4, 3.8, 1], [29.6, -11.4, 0], [30.6, 37.6, 2], [40.2, 27.6, 1],
+    [-4.6, -33.4, 2], [4.4, -33.0, 0], [5.2, -33.9, 1], [-14.6, -34.6, 2], [-15.2, -40.6, 0], [7.6, -41.2, 1], [8.4, -40.2, 2], [-7.2, -43.4, 0],
+  ];
+
+  // ================================================================ ruin site (plateau)
+  const U = <T>(g: THREE.Group, k: string) => g.userData[k] as T;
+  // gate at the top of the ramp
+  const gateRot = -0.34;
+  const gateP = place(R.buildGate(), SPOT.ruinGate.x, SPOT.ruinGate.y, gateRot, { scale: 0.92, occlude: 0 });
+  stampOcclusion(SPOT.ruinGate.x, SPOT.ruinGate.y, 3.2, 0.5);
+  const doorC = transformCollider(U<Collider>(gateP.group, 'doorCollider'), gateP.group.matrixWorld);
+  const door = physics.addDynamic(doorC, 'gate');
+  // wing walls + flanking detail
+  const gdir = new THREE.Vector3(Math.cos(gateRot), 0, -Math.sin(gateRot));
+  for (const s of [-1, 1]) {
+    const cx = SPOT.ruinGate.x + gdir.x * s * 5.6, cz = SPOT.ruinGate.y + gdir.z * s * 5.6 - 0.2;
+    place(R.buildWall(6.2, 2.5, 30 + s, 0.55), cx, cz, gateRot + s * 0.12);
+    stampOcclusionBox(cx, cz, 3.3, 0.9, gateRot, 0.5, 1.0);
+    const ox = SPOT.ruinGate.x + gdir.x * s * 9.6, oz = SPOT.ruinGate.y + gdir.z * s * 9.6 + 0.6;
+    place(R.buildObelisk(s > 0 ? 2 : 3), ox, oz, s * 0.4);
+    stampOcclusion(ox, oz, 1.0, 0.4);
+  }
+  // court
+  const cx = SPOT.ruinCourt.x, cz = SPOT.ruinCourt.y - 0.6;
+  place(R.buildFloorTiles(9.2, 5, (lx, lz) => heightAt(cx + lx, cz + lz) - heightAt(cx, cz)), cx, cz, 0, { y: heightAt(cx, cz) + 0.015, occlude: 0 });
+  physics.surfaces.push({ x: cx, z: cz, r: 9.4, s: 'stone' });
+  const colAngles: Array<[number, number, boolean]> = [[38, 4.2, false], [-38, 3.9, true], [78, 4.4, true], [-78, 4.4, false], [118, 4.0, false], [-118, 4.2, false], [150, 4.4, false], [-150, 3.6, true]];
+  colAngles.forEach(([deg, h, broken], i) => {
+    const a = (deg * Math.PI) / 180, r = 9.7;
+    const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+    place(R.buildColumn(h, broken, 40 + i), x, z, i * 1.7);
+    stampOcclusion(x, z, 1.1, 0.5);
+  });
+  // spring
+  const sp = place(R.buildSpring(), SPOT.spring.x, SPOT.spring.y, 0, { occlude: 0 });
+  stampOcclusion(SPOT.spring.x, SPOT.spring.y, 3.9, 0.5, 0.7);
+  const springWater = U<THREE.Mesh>(sp.group, 'water');
+  const wmat = new THREE.MeshStandardMaterial({
+    color: 0x1f6a72, roughness: 0.16, metalness: 0, transparent: true, opacity: 0.86, normalMap: textures().waterN, normalScale: new THREE.Vector2(0.2, 0.2),
+    emissive: PAL.rune, emissiveIntensity: 0, envMapIntensity: 0.45,
+  });
+  if (springWater) springWater.material = wmat;
+  let springAwake = 0;
+  updates.push((t) => {
+    const nm = wmat.normalMap!;
+    nm.offset.set(t * 0.012, t * 0.017);
+    wmat.emissiveIntensity = springAwake * (0.5 + Math.sin(t * 1.7) * 0.12);
+    wmat.opacity = 0.86 - springAwake * 0.1;
+  });
+  for (const s of [-1, 1]) {
+    place(R.buildObelisk(s > 0 ? 4 : 6), SPOT.spring.x + s * 5.4, SPOT.spring.y - 1.4, s * 0.3);
+    stampOcclusion(SPOT.spring.x + s * 5.4, SPOT.spring.y - 1.4, 1.0, 0.4);
+    const bz = place(R.buildBrazier(), cx + s * 3.9, cz - 1.6, 0, { lightLevel: 0 });
+    const bz2 = place(R.buildBrazier(), cx + s * 2.6, SPOT.ruinGate.y - 4.2, 0, { lightLevel: 0 });
+    for (const b of [bz, bz2]) {
+      const fl = makeFlame(0.55);
+      fl.position.copy(b.anchor('flame'));
+      fl.visible = false;
+      group.add(fl);
+      const pos = b.group.position.clone();
+      stampOcclusion(pos.x, pos.z, 0.7, 0.35);
+      braziers.push({
+        pos,
+        setLit(t) {
+          U<(t: number) => void>(b.group, 'setLit')(t);
+          fl.visible = t > 0.05;
+          fl.scale.setScalar(0.55 * Math.max(0.01, t));
+          for (const l of b.lights) l.level = t;
+        },
+      });
+    }
+  }
+  // back walls behind the spring, and an arch toward the puzzle court
+  place(R.buildWall(7.5, 2.9, 51, 0.35), -6.3, SPOT.spring.y - 4.6, 0.14);
+  place(R.buildWall(7.5, 3.1, 52, 0.5), 6.3, SPOT.spring.y - 4.6, -0.14);
+  stampOcclusionBox(0, SPOT.spring.y - 4.4, 10, 0.9, 0, 0.45, 1.2);
+  place(R.buildArch(2.6, 3.4, 7), -8.2, -37.6, Math.PI / 2 + 0.12);
+  stampOcclusion(-8.2, -37.6, 1.8, 0.4);
+  place(R.buildRubble(3, 1.3), 7.6, -31.4, 0.4);
+  place(R.buildRubble(5, 1.0), -6.8, -31.0, 1.4);
+  place(R.buildRubble(8, 1.5), 10.6, -37.2, 2.2);
+  place(R.buildColumn(2.2, true, 61), 12.6, -30.6, 0.8);
+  place(R.buildStairs(3.0, 3, 9), 0, cz + 9.9, Math.PI, { sink: 0.5, noCollide: true, occlude: 0 });
+
+  // puzzle court
+  const px = SPOT.puzzle.x, pz = SPOT.puzzle.y, CELL = 1.2;
+  place(R.buildFloorTiles(4.6, 11, (lx, lz) => heightAt(px + lx, pz + lz) - heightAt(px, pz)), px, pz, 0.3, { y: heightAt(px, pz) + 0.015, occlude: 0 });
+  physics.surfaces.push({ x: px, z: pz, r: 4.8, s: 'stone' });
+  const plates: World['plates'] = [];
+  for (const cell of [[-1, -1], [1, 1]] as Array<[number, number]>) {
+    const x = px + cell[0] * CELL, z = pz + cell[1] * CELL;
+    const p = place(R.buildPressurePlate(), x, z, 0, { y: heightAt(x, z) + 0.02, occlude: 0 });
+    plates.push({ pos: p.group.position.clone(), cell, setPressed: U<(t: number) => void>(p.group, 'setPressed') });
+  }
+  const stonePed = place(R.buildPedestal(2), px, pz, 0);
+  stampOcclusion(px, pz, 0.9, 0.4);
+  place(R.buildWall(7, 2.4, 71, 0.6), px - 0.4, pz - 5.4, 0.05);
+  place(R.buildColumn(3.4, false, 72), px - 5.2, pz - 3.6, 0.4);
+  place(R.buildColumn(3.0, true, 73), px - 5.4, pz + 3.4, 1.4);
+  place(R.buildColumn(2.6, true, 74), px + 2.6, pz + 5.2, 2.4);
+  place(R.buildRubble(12, 1.1), px - 4.4, pz + 0.4, 0.5);
+  for (const [x, z] of [[px - 5.2, pz - 3.6], [px - 5.4, pz + 3.4], [px + 2.6, pz + 5.2]]) stampOcclusion(x, z, 1.1, 0.5);
+  stampOcclusionBox(px - 0.4, pz - 5.4, 3.7, 0.9, 0.05, 0.45, 1.0);
+
+  // forest rune pedestal beneath the ancient tree
+  const fx = SPOT.ancientTree.x + 0.4, fz = SPOT.ancientTree.y + 4.3;
+  const forestPed = place(R.buildPedestal(0), fx, fz, 0.1);
+  stampOcclusion(fx, fz, 0.9, 0.4);
+  place(R.buildRubble(21, 0.9), fx - 2.6, fz + 0.6, 0.7);
+
+  // listening statue in the forest clearing + a few lost stones along the way
+  const st = place(R.buildStatue(3), SPOT.statue.x, SPOT.statue.y, 0.18);
+  stampOcclusion(SPOT.statue.x, SPOT.statue.y, 2.3, 0.55);
+  place(R.buildColumn(2.4, true, 81), SPOT.statue.x + 3.8, SPOT.statue.y - 1.4, 0.6);
+  place(R.buildObelisk(5), -22.4, 4.6, 0.3);
+  place(R.buildRubble(31, 1.0), -19.4, -12.6, 0.2);
+  place(R.buildColumn(1.9, true, 82), SPOT.grove.x - 2.6, SPOT.grove.y - 2.2, 0.2);
+  place(R.buildArch(2.2, 2.9, 4), SPOT.grove.x + 0.2, SPOT.grove.y - 3.0, 0.1);
+  place(R.buildObelisk(8), SPOT.island.x - 1.2, SPOT.island.y - 0.9, 0.5);
+  place(R.buildRubble(41, 0.8), 33.4, -13.4, 0.2);
+
+  // named gameplay spots
+  spots.elder = wpt(-1.3, 17.6);
+  spots.child = wpt(-4.6, 15.6);
+  spots.herbalist = wpt(-3.1, 13.4);
+  spots.fisher = spots.pierEnd.clone().add(new THREE.Vector3(-0.5, 0, -0.1));
+  spots.groveChest = wpt(SPOT.grove.x + 0.2, SPOT.grove.y - 0.6);
+  spots.islandChest = wpt(SPOT.island.x + 0.5, SPOT.island.y + 0.3);
+  spots.fallsChest = wpt(32.2, -13.6);
+  spots.guardian = wpt(cx, cz - 1.2);
+  spots.court = wpt(cx, cz);
+  void pathSamples; void isPlateau;
+
+  // ================================================================ light pool
+  const pool: Array<{ light: THREE.PointLight; ref: LightRef | null; k: number }> = [];
+  for (let i = 0; i < POOL; i++) {
+    const l = new THREE.PointLight(PAL.lantern, 0, 7, 1.6);
+    group.add(l);
+    pool.push({ light: l, ref: null, k: 0 });
+  }
+  let lightTimer = 0;
+  let wanted: LightRef[] = [];
+  const weight = (l: LightRef, restore: number) => l.level * (l.restoreOnly ? restore : 1);
+
+  return {
+    group, lights, lanterns, braziers, signs, smoke, spots, potSpots, plates,
+    puzzle: { origin: new THREE.Vector2(px, pz), cell: CELL },
+    gate: {
+      pos: gateP.group.position.clone(), rot: gateRot, door,
+      setOpen: U<(t: number) => void>(gateP.group, 'setOpen'),
+      setRuneLit: U<(i: number, t: number) => void>(gateP.group, 'setRuneLit'),
+    },
+    spring: {
+      pos: sp.group.position.clone(),
+      sockets: [0, 1, 2].map((i) => sp.anchor('socket' + i)),
+      bud: sp.anchor('bud'),
+      setAwake(t) { springAwake = t; U<(t: number) => void>(sp.group, 'setAwake')(t); },
+      setSocketLit: U<(i: number, t: number) => void>(sp.group, 'setSocketLit'),
+    },
+    statue: { pos: st.group.position.clone(), setAwake: U<(t: number) => void>(st.group, 'setAwake') },
+    pedestals: {
+      forest: { pos: forestPed.group.position.clone(), socket: forestPed.anchor('socket'), setLit: U<(t: number) => void>(forestPed.group, 'setLit') },
+      stone: { pos: stonePed.group.position.clone(), socket: stonePed.anchor('socket'), setLit: U<(t: number) => void>(stonePed.group, 'setLit') },
+    },
+    update(time, dt) {
+      for (const u of updates) u(time, dt);
+    },
+    updateLights(focus, restore, dt) {
+      lightTimer -= dt;
+      if (lightTimer <= 0) {
+        lightTimer = 0.3;
+        wanted = lights
+          .filter((l) => weight(l, restore) > 0.02)
+          .sort((a, b) => a.pos.distanceToSquared(focus) - b.pos.distanceToSquared(focus))
+          .slice(0, POOL);
+        for (const s of pool) if (s.ref && !wanted.includes(s.ref)) s.ref = null;
+        for (const w of wanted) {
+          if (pool.some((s) => s.ref === w)) continue;
+          const free = pool.find((s) => !s.ref && s.k < 0.02);
+          if (free) {
+            free.ref = w;
+            free.light.position.copy(w.pos);
+            free.light.color.set(w.color);
+            free.light.distance = w.distance;
+          }
+        }
+      }
+      for (const s of pool) {
+        const target = s.ref ? weight(s.ref, restore) : 0;
+        s.k += (target - s.k) * Math.min(1, dt * 4);
+        const base = s.ref ? s.ref.intensity : s.light.userData.base ?? 0;
+        if (s.ref) s.light.userData.base = s.ref.intensity;
+        s.light.intensity = base * s.k * (0.92 + Math.sin(performance.now() * 0.013 + s.light.id) * 0.05);
+      }
+    },
+  };
+}

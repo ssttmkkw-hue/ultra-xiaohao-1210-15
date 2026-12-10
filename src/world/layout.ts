@@ -30,9 +30,9 @@ export const SPOT = {
   well: new THREE.Vector2(2.6, 18.2),
   heartTree: new THREE.Vector2(-6.5, 11.5),
   elderHouse: new THREE.Vector2(-9.5, 22.5),
-  bakery: new THREE.Vector2(8.5, 7.5),
-  workshop: new THREE.Vector2(-13, 6),
-  mill: new THREE.Vector2(16.5, 22.5),
+  bakery: new THREE.Vector2(9.3, 7.5),
+  workshop: new THREE.Vector2(-12.2, 5.4),
+  mill: new THREE.Vector2(19.6, 22.5),
   bridge: new THREE.Vector2(22.6, 12.5),
   meadow: new THREE.Vector2(36, 6),
   pool: new THREE.Vector2(24, -16),
@@ -42,7 +42,7 @@ export const SPOT = {
   pier: new THREE.Vector2(17.2, 31.6),
   forestGate: new THREE.Vector2(-15, 12.6),
   ancientTree: new THREE.Vector2(-27.5, -5.5),
-  statue: new THREE.Vector2(-10.5, -16),
+  statue: new THREE.Vector2(-12, -15.6),
   grove: new THREE.Vector2(-39, 22),
   ruinGate: new THREE.Vector2(-2.6, -28.5),
   ruinCourt: new THREE.Vector2(0, -36),
@@ -67,7 +67,8 @@ export const PATHS: PathDef[] = [
   { name: 'forest', pts: [[0, 16], [-7, 15.4], [-15, 12.6], [-20.5, 8.5], [-24.5, 2.5], [-25.5, -2.5]], width: 1.3, paved: 0.45, strength: 1, flatten: 1 },
   { name: 'deep', pts: [[-25.5, -2.5], [-22.5, -10], [-17, -14.5], [-10.5, -18.2], [-6.2, -20.5, 0.9], [-4.2, -24.5, 2.6], [-2.8, -28.5, 4.0], [-1, -31.5, 4.0], [0, -34, 4.0]], width: 1.25, paved: 0.25, strength: 0.9, flatten: 1 },
   { name: 'shortcut', pts: [[0, 16], [1.2, 9.5], [3.4, 3], [0.5, -4], [-4.5, -11], [-10.5, -18.2]], width: 1.0, paved: 0.2, strength: 0.75, flatten: 0.8 },
-  { name: 'mill', pts: [[0, 16], [5, 19.6], [10.5, 24.2], [14.4, 28.4], [17.2, 31.6]], width: 1.1, paved: 0.5, strength: 0.9, flatten: 0.9 },
+  { name: 'mill', pts: [[0, 16], [5, 19.6], [10.5, 23.4], [15, 26.6], [17, 29.2], [17.2, 31.6]], width: 1.1, paved: 0.5, strength: 0.9, flatten: 0.9 },
+  { name: 'elder', pts: [[0.6, 26], [-3, 28.2], [-7.4, 27.9]], width: 0.75, paved: 0.3, strength: 0.75, flatten: 0.6 },
   { name: 'grove', pts: [[-20.5, 8.5], [-27, 12.5], [-33, 17], [-39, 22]], width: 0.6, paved: 0, strength: 0.3, flatten: 0.5 },
 ];
 
@@ -266,7 +267,7 @@ function build() {
   // 6. level pads for buildings & clearings
   const pads: Array<[number, number, number, number?]> = [
     [SPOT.plaza.x, SPOT.plaza.y, 6.5], [SPOT.elderHouse.x, SPOT.elderHouse.y, 5.5], [SPOT.bakery.x, SPOT.bakery.y, 5],
-    [SPOT.workshop.x, SPOT.workshop.y, 4.6], [SPOT.mill.x, SPOT.mill.y, 4.2], [SPOT.heartTree.x, SPOT.heartTree.y, 3.5],
+    [SPOT.workshop.x, SPOT.workshop.y, 5.2], [SPOT.mill.x, SPOT.mill.y, 4.2, -0.1], [SPOT.heartTree.x, SPOT.heartTree.y, 3.5],
     [SPOT.ancientTree.x, SPOT.ancientTree.y, 6.5], [SPOT.statue.x, SPOT.statue.y, 4.5], [SPOT.grove.x, SPOT.grove.y, 4.5],
     [SPOT.ruinCourt.x, SPOT.ruinCourt.y - 1, 12.5, PLATEAU], [SPOT.puzzle.x, SPOT.puzzle.y, 6, PLATEAU], [SPOT.meadow.x, SPOT.meadow.y, 6],
   ];
@@ -373,11 +374,11 @@ let upperSamples: Array<[number, number, number]> = [];
 
 /** Garden beds (soil rectangles approximated as discs): x, z, r */
 export const GARDENS: Array<[number, number, number]> = [
-  [-15.2, 21.2, 1.5], [-15.4, 24.4, 1.5], [-12.6, 27.6, 1.3], [12.6, 4.4, 1.3], [13.4, 7.4, 1.2],
+  [-16.0, 21.2, 1.5], [-16.2, 24.4, 1.5], [-12.8, 28.6, 1.3], [16.0, 4.8, 1.2], [16.3, 7.9, 1.1],
 ];
 /** Worn earth in front of doors: x, z, r */
 export const DOORSTEPS: Array<[number, number, number]> = [
-  [-9.2, 19.2, 1.4], [8.4, 10.6, 1.3], [-12.6, 8.8, 1.2], [14.6, 24.6, 1.3],
+  [-8.2, 26.9, 1.3], [7.5, 11.4, 1.3], [-12.9, 9.0, 1.2], [17.9, 26.8, 1.5],
 ];
 
 function isWaterBody(x: number, z: number, stream: Array<[number, number, number]>): boolean {

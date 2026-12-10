@@ -349,8 +349,8 @@ function mossPad(b: Batch, rng: Rng, x: number, y: number, z: number, r: number)
   for (let k = 0; k < n; k++) {
     const rr = r * (k === 0 ? 1 : rng.range(0.45, 0.7));
     const g = blob(rr, 2, rng.range(0.85, 1.35), rng.range(0.18, 0.26), rng.range(0.85, 1.35));
-    wobble(g, rr * 0.07, 1.8 / rr, rng.int(0, 999), 2);
-    const c = new THREE.Color(rng.pick([0xb9c08a, 0xa3b47c, 0x9db08a, 0xbdb97c])).multiplyScalar(rng.range(0.9, 1.2));
+    wobble(g, rr * 0.2, 1.5 / rr, rng.int(0, 999), 2);
+    const c = new THREE.Color(rng.pick([0x7d8458, 0x6f7c52, 0x68775a, 0x82804f])).multiplyScalar(rng.range(0.62, 0.85));
     paint(g, (p, _n, o) => o.copy(c).multiplyScalar(lerp(0.6, 1.1, clamp(p.y / (rr * 0.25) * 0.5 + 0.5))));
     g.rotateY(rng.range(0, TAU));
     const a = rng.range(0, TAU), d = k === 0 ? 0 : r * rng.range(0.6, 1.0);

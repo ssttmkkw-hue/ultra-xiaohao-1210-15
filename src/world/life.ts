@@ -122,14 +122,14 @@ void main() {
   float cyc = floor(uTime / iPar.y + iPar.x);
   float rnd = h11(cyc * 17.0 + iPar.x * 91.0);
   // only some cycles actually drop a leaf → irregular, natural rhythm
-  float active = step(0.45, rnd);
+  float isOn = step(0.45, rnd);
   float fall = iPar.w + 0.3;
   vec3 p = iOrg;
   p.y -= life * fall;
   float sw = uTime * 1.6 + iPar.x * 40.0;
   p.x += sin(sw) * 0.45 + uWind.x * life * 2.6 * uWind.z + (rnd - 0.5) * 2.0;
   p.z += cos(sw * 0.8) * 0.45 + uWind.y * life * 2.6 * uWind.z;
-  vFade = active * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.9, life);
+  vFade = isOn * smoothstep(0.0, 0.08, life) * smoothstep(1.0, 0.9, life);
   // tumble
   float a = sw * 1.7, b = sw * 1.1;
   vec3 ax = normalize(vec3(cos(a), 0.6 * sin(b), sin(a)));
