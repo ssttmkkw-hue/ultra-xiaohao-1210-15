@@ -1,7 +1,10 @@
 // World assembly: places the village, bridge, pier, props and the ruin site onto the terrain layout, registers
 // collision, decks, lights and smoke, and exposes the interactive pieces (gate, spring, plates...) to gameplay.
 import * as THREE from 'three';
-import { SPOT, heightAt, WATER, pathSamples, isPlateau } from './layout';
+import { SPOT, heightAt, WATER, pathSamples, isPlateau, GARDENS } from './layout';
+import { makeBush, makeFern, makeFlowers, finishFoliage, FOLIAGE } from './flora';
+import { Batch, M4 } from '../core/geo';
+import { Rng } from '../core/noise';
 import * as B from './buildings';
 import * as R from './ruins';
 import { stampOcclusion, stampOcclusionBox } from './terrain';
@@ -143,6 +146,30 @@ export function buildWorld(physics: Physics): World {
   fence([[30.2, 14.4], [33.8, 12.9], [36.6, 10.2]]);
   fence([[-17.2, 14.9], [-20.6, 12.6]]);
 
+  // kitchen gardens: rows of cabbages, leafy greens and flowers on the soil beds
+  {
+    const gb = new Batch();
+    const rng = new Rng(907);
+    const cabbage = [makeBush(601, 0.3, FOLIAGE.bushBlue), makeBush(602, 0.34, FOLIAGE.bush), makeBush(603, 0.27, FOLIAGE.birch)];
+    const greens = [makeFern(611, 0.42), makeFern(612, 0.36)];
+    const blooms = [makeFlowers(621, 'poppy', 3, 0.16), makeFlowers(622, 'daisy', 4, 0.18), makeFlowers(623, 'bluebell', 4, 0.16)];
+    GARDENS.forEach(([gx, gz, gr], gi) => {
+      let row = 0;
+      for (let z = gz - gr + 0.35; z <= gz + gr - 0.3; z += 0.62, row++) {
+        const half = Math.sqrt(Math.max(0, gr * gr - (z - gz) * (z - gz))) - 0.3;
+        const type = (row + gi) % 3;
+        for (let x = gx - half; x <= gx + half; x += type === 0 ? 0.58 : 0.44) {
+          const px = x + rng.range(-0.06, 0.06), pz = z + rng.range(-0.06, 0.06);
+          const m = M4(px, heightAt(px, pz) + 0.03, pz, rng.range(0, 6.28), rng.range(0.85, 1.15));
+          if (type === 0) gb.addBatch(cabbage[rng.int(0, 2)], m);
+          else if (type === 1) gb.add(M.plant, greens[rng.int(0, 1)], m);
+          else gb.add(M.plant, blooms[(gi + row) % 3], m);
+        }
+      }
+    });
+    group.add(finishFoliage(gb.build({ name: 'gardens' })));
+  }
+
   // lanterns (unlit at first – the hero can light them)
   const lanternAt = (x: number, z: number, rot: number) => {
     const p = place(B.buildLantern(), x, z, rot, { lightLevel: 0 });
@@ -244,7 +271,7 @@ export function buildWorld(physics: Physics): World {
   const cx = SPOT.ruinCourt.x, cz = SPOT.ruinCourt.y - 0.6;
   place(R.buildFloorTiles(9.2, 5, (lx, lz) => heightAt(cx + lx, cz + lz) - heightAt(cx, cz)), cx, cz, 0, { y: heightAt(cx, cz) + 0.015, occlude: 0 });
   physics.surfaces.push({ x: cx, z: cz, r: 9.4, s: 'stone' });
-  const colAngles: Array<[number, number, boolean]> = [[38, 4.2, false], [-38, 3.9, true], [78, 4.4, true], [-78, 4.4, false], [118, 4.0, false], [-118, 4.2, false], [150, 4.4, false], [-150, 3.6, true]];
+  const colAngles: Array<[number, number, boolean]> = [[38, 4.2, false], [-38, 3.9, true], [78, 4.4, true], [-64, 4.4, false], [118, 4.0, false], [-122, 4.2, false], [150, 4.4, false], [-150, 3.6, true]];
   colAngles.forEach(([deg, h, broken], i) => {
     const a = (deg * Math.PI) / 180, r = 9.7;
     const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
@@ -294,8 +321,8 @@ export function buildWorld(physics: Physics): World {
   place(R.buildWall(7.5, 2.9, 51, 0.35), -6.3, SPOT.spring.y - 4.6, 0.14);
   place(R.buildWall(7.5, 3.1, 52, 0.5), 6.3, SPOT.spring.y - 4.6, -0.14);
   stampOcclusionBox(0, SPOT.spring.y - 4.4, 10, 0.9, 0, 0.45, 1.2);
-  place(R.buildArch(2.6, 3.4, 7), -8.2, -37.6, Math.PI / 2 + 0.12);
-  stampOcclusion(-8.2, -37.6, 1.8, 0.4);
+  place(R.buildArch(2.6, 3.4, 7), -8.6, -37.3, Math.PI / 2 + 0.12);
+  stampOcclusion(-8.6, -37.3, 1.8, 0.4);
   place(R.buildRubble(3, 1.3), 7.6, -31.4, 0.4);
   place(R.buildRubble(5, 1.0), -6.8, -31.0, 1.4);
   place(R.buildRubble(8, 1.5), 10.6, -37.2, 2.2);
@@ -318,7 +345,7 @@ export function buildWorld(physics: Physics): World {
   place(R.buildColumn(3.4, false, 72), px - 5.2, pz - 3.6, 0.4);
   place(R.buildColumn(3.0, true, 73), px - 5.4, pz + 3.4, 1.4);
   place(R.buildColumn(2.6, true, 74), px + 2.6, pz + 5.2, 2.4);
-  place(R.buildRubble(12, 1.1), px - 4.4, pz + 0.4, 0.5);
+  place(R.buildRubble(12, 1.1), px - 5.7, pz + 0.3, 0.5);
   for (const [x, z] of [[px - 5.2, pz - 3.6], [px - 5.4, pz + 3.4], [px + 2.6, pz + 5.2]]) stampOcclusion(x, z, 1.1, 0.5);
   stampOcclusionBox(px - 0.4, pz - 5.4, 3.7, 0.9, 0.05, 0.45, 1.0);
 

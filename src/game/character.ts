@@ -327,11 +327,12 @@ export class Character {
         P.add(B.head, 0, 0, Math.sin(t * 1.3) * 0.12 * w);
         break;
       case 'fisher':
-        P.mix(B.armR, -0.5, 0, -0.18, w); P.mix(B.foreR, -0.95, 0, 0, w); P.mix(B.handR, -0.25, 0, 0, w);
+        // the rod arm stays put while walking so the rod is carried upright
+        P.mix(B.armR, -0.5, 0, -0.18, 0.9 + 0.1 * w); P.mix(B.foreR, -0.95, 0, 0, 0.9 + 0.1 * w); P.mix(B.handR, -0.25, 0, 0, 0.9 + 0.1 * w);
         P.mix(B.armL, 0.3, 0, 0.7, w); P.mix(B.foreL, -0.25, 0, -1.7, w);
         break;
       case 'herbalist':
-        P.mix(B.armL, -0.2, 0, 0.12, w); P.mix(B.foreL, -1.4, 0, -0.25, w);
+        P.mix(B.armL, -0.2, 0, 0.12, 0.85 + 0.15 * w); P.mix(B.foreL, -1.4, 0, -0.25, 0.85 + 0.15 * w);
         P.add(B.head, 0, 0, 0.06 * w);
         break;
     }

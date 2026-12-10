@@ -52,7 +52,7 @@ export function bmats() {
   cloth.customProgramCacheKey = () => 'clothWind';
   localMats = {
     cloth,
-    slate: surfMat({ tex: T.plaster, scale: 0.9, rough: 0.7, roughVar: 0.3, bump: 1.6, moss: 0.22 }),
+    slate: surfMat({ tex: T.plaster, scale: 0.9, rough: 0.86, roughVar: 0.25, bump: 1.6, moss: 0.22, envIntensity: 0.5 }),
     brick: surfMat({ tex: T.cobble, scale: 0.9, rough: 0.92, roughVar: 0.3, bump: 2.2, moss: 0.08 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15110d, roughness: 1, vertexColors: true }),
     water: new THREE.MeshStandardMaterial({ color: 0x1c3a40, roughness: 0.15, metalness: 0.1, vertexColors: true }),

@@ -47,7 +47,7 @@ export const SPOT = {
   ruinGate: new THREE.Vector2(-2.6, -28.5),
   ruinCourt: new THREE.Vector2(0, -36),
   spring: new THREE.Vector2(0, -41.5),
-  puzzle: new THREE.Vector2(-11, -38),
+  puzzle: new THREE.Vector2(-13.8, -38.2),
 } as const;
 
 export interface PathDef {

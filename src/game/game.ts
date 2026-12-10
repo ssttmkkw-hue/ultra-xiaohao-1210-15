@@ -131,7 +131,7 @@ export class Game {
     // ambient life
     const W = this.world;
     this.butterflies = buildButterflies(nature.flowerSpots, 70);
-    const petals: Array<[number, number, number, number]> = [[-14.6, 4.5, 17.4, 2.6], [12.8, 4.5, 12.2, 2.6], [33.5, 4.8, 2.2, 2.8], [21.0, 4, 28.9, 2.4], [39.5, 4.5, 9.5, 2.6], [-5.4, 4, 31.4, 2.2]];
+    const petals: Array<[number, number, number, number]> = [[-14.6, 4.5, 17.4, 2.6], [12.8, 4.5, 12.2, 2.6], [33.5, 4.8, 2.2, 2.8], [12.2, 4, 31.4, 2.4], [39.5, 4.5, 9.5, 2.6], [-5.8, 4, 34.2, 2.2]];
     const puffs: PuffSource[] = [...W.smoke];
     const fall = new THREE.Vector3(SPOT.waterfall.x, WATER + 0.3, -20.2);
     puffs.push({ pos: fall, kind: 'mist' }, { pos: fall.clone().add(new THREE.Vector3(0.8, 0.2, 0.5)), kind: 'mist' });

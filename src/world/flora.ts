@@ -532,13 +532,18 @@ export function makeTallGrass(seed: number, s = 1): THREE.BufferGeometry {
   const rng = new Rng(seed);
   const cards = new Cards();
   const uv = plantUV('tuft');
-  const n = 4;
-  for (let k = 0; k < n; k++) {
-    const ang = (k / n) * Math.PI + rng.range(-0.2, 0.2);
-    _n.set(Math.cos(ang), 0.3, Math.sin(ang)).normalize();
-    const h = rng.range(0.5, 0.7) * s;
-    _col.setRGB(0.7, 0.86, 0.55).lerp(new THREE.Color(1.0, 1.0, 0.75), rng.next());
-    cards.quad(_c.set(rng.range(-0.08, 0.08), h * 0.5 - 0.02, rng.range(-0.08, 0.08)), _n, h * 1.0, h, uv, UP, _col, 0.02, rng.next(), 0, V(0, -1, 0), 0.9, 2);
+  // a rosette: outward-leaning blades around two upright ones, so the tuft reads as a full clump from above
+  const n = 6;
+  for (let k = 0; k < n + 2; k++) {
+    const outer = k < n;
+    const ang = outer ? (k / n) * Math.PI * 2 + rng.range(-0.25, 0.25) : rng.range(0, Math.PI);
+    const lean = outer ? rng.range(0.42, 0.62) : 0.12;
+    _n.set(Math.cos(ang), lean, Math.sin(ang)).normalize();
+    const h = (outer ? rng.range(0.6, 0.82) : rng.range(0.85, 1.0)) * s;
+    const ny = _n.y, nh = Math.sqrt(1 - ny * ny);
+    _col.setRGB(0.72, 0.86, 0.5).lerp(new THREE.Color(1.0, 0.98, 0.68), rng.next() * (outer ? 0.7 : 1));
+    _c.set(-Math.cos(ang) * ny * h * 0.5 + rng.range(-0.04, 0.04), nh * h * 0.5 - 0.03, -Math.sin(ang) * ny * h * 0.5 + rng.range(-0.04, 0.04));
+    cards.quad(_c, _n, h * (outer ? 0.85 : 0.7), h, uv, UP, _col, 0.02, rng.next(), 0, V(0, -1, 0), 0.9, 2);
   }
   return cards.build();
 }

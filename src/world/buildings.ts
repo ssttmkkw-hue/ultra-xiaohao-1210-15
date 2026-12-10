@@ -267,7 +267,7 @@ function wheelParts(k: Kit, R: number, m: THREE.Matrix4, spokes = 8, tint = wood
 
 // =================================================================== houses
 
-const slateCover = (k: Kit): CoverOpts => ({ mat: k.L.slate, tint: plasterT(0x5f8a80, 1.0), tint2: plasterT(0x42626a, 1.0), spacing: 0.3, tileW: 0.33, thick: 0.065 });
+const slateCover = (k: Kit): CoverOpts => ({ mat: k.L.slate, tint: plasterT(0x6f8079, 1.0), tint2: plasterT(0x4f5f60, 1.0), spacing: 0.3, tileW: 0.33, thick: 0.065 });
 const woodCover = (k: Kit, a: number, b: number): CoverOpts => ({ mat: k.M.wood, tint: woodT(a, 1.25), tint2: woodT(b, 1.2), spacing: 0.31, tileW: 0.34, thick: 0.065 });
 
 function elderHouse(): Built {
