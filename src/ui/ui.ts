@@ -51,7 +51,7 @@ const CSS = /* css */ `
 .bars.on i { height: 9.5vh; }
 .fade { position: absolute; inset: 0; background: #070a08; opacity: 1; transition: opacity 1s ease; }
 .title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; transition: opacity 1.6s ease; pointer-events: none;
-  background: radial-gradient(ellipse at 50% 42%, rgba(8,14,10,0) 0%, rgba(8,14,10,.12) 55%, rgba(8,14,10,.6) 100%); }
+  background: linear-gradient(0deg, rgba(8,14,10,.62) 0%, rgba(8,14,10,0) 34%), radial-gradient(ellipse 62% 36% at 50% 43%, rgba(8,14,10,.42) 0%, rgba(8,14,10,0) 72%), radial-gradient(ellipse at 50% 42%, rgba(8,14,10,0) 0%, rgba(8,14,10,.12) 55%, rgba(8,14,10,.6) 100%); }
 .title.on { opacity: 1; pointer-events: auto; }
 .title h1 { margin: 0 0 0 .5em; font-weight: 500; font-size: clamp(54px, 10vw, 128px); letter-spacing: .5em; text-shadow: 0 4px 30px rgba(0,0,0,.55), 0 0 60px rgba(255,236,170,.25); transform: translateY(-6vh); }
 .title .sub { transform: translateY(-6vh); font: italic clamp(13px, 1.5vw, 18px)/1 Georgia, serif; letter-spacing: .6em; margin-top: 6px; opacity: .9; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
@@ -88,6 +88,10 @@ const CSS = /* css */ `
 .boss b { display: block; font-weight: 500; font-size: 15px; letter-spacing: .5em; margin-bottom: 7px; padding-left: .5em; }
 .boss .bar { height: 7px; background: rgba(14,18,15,.6); box-shadow: 0 0 0 1px rgba(233,198,107,.6); padding: 1.5px; }
 .boss .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #d9853a, #f0d68c); transition: width .25s ease; }
+.rotate { position: absolute; inset: 0; background: #0b100c; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; letter-spacing: .4em; font-size: 16px; pointer-events: auto; }
+.rotate i { width: 46px; height: 76px; border: 2px solid #e9c66b; border-radius: 8px; animation: turn 2.4s ease-in-out infinite; }
+@keyframes turn { 0%, 20% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { .rotate { display: flex; } }
 .touch { position: absolute; inset: 0; display: none; }
 .touch.on { display: block; }
 .stick { position: absolute; left: max(26px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; border: 1.5px solid rgba(244,236,216,.35); background: rgba(16,22,16,.22); pointer-events: auto; touch-action: none; }
@@ -172,6 +176,7 @@ export class UI {
 </div></div>
 <div class="title"><h1>苔溪谷</h1><div class="rule"></div><div class="sub">MOSSBROOK · 微缩幻想冒险</div><div class="start">轻 触 或 按 任 意 键 启 程</div><div class="hint">WASD 移动 · 空格 挥剑 · Shift 翻滚 · E 互动 · Esc 小憩</div></div>
 <div class="fade"></div>
+<div class="rotate"><i></i><span>请 横 屏 游 玩</span></div>
 <div class="loading"><b>苔 溪 谷</b><div class="bar"><i></i></div></div>`;
     const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
     this.hud = q('.hud'); this.hearts = q('.hearts'); this.runesEl = q('.runes'); this.dewEl = q('.dew span'); this.objectiveEl = q('.objective');

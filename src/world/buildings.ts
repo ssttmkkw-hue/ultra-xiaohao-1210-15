@@ -66,7 +66,7 @@ const POT_PROFILES: Array<Array<[number, number]>> = [
   [[0.0, 0.0], [0.11, 0.0], [0.17, 0.12], [0.2, 0.36], [0.17, 0.6], [0.1, 0.72], [0.1, 0.78], [0.14, 0.83], [0.11, 0.84], [0.075, 0.78], [0.0, 0.76]],
   [[0.0, 0.0], [0.2, 0.0], [0.3, 0.1], [0.34, 0.24], [0.33, 0.36], [0.36, 0.4], [0.33, 0.42], [0.29, 0.36], [0.0, 0.33]],
 ];
-const POT_GLAZE = [0x4c8f8a, 0xe6d8b8, 0x5a6fa8];
+const POT_GLAZE = [0x4f8780, 0xe6d8b8, 0x5c7186];
 /** Clay pot as one merged vertex-coloured geometry (material: mats().pottery). Origin at the base centre. */
 export function potGeometry(variant = 0): THREE.BufferGeometry {
   const v = ((variant % 3) + 3) % 3;

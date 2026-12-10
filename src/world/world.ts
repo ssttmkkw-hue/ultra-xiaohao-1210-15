@@ -51,6 +51,8 @@ export interface World {
   spots: Record<string, THREE.Vector3>;
   potSpots: Array<[number, number, number]>;
   update(time: number, dt: number): void;
+  /** 0..1: grows the flowers that return with the spring */
+  setBloom(k: number): void;
   /** fades the small pool of real point lights toward the lights nearest the focus */
   updateLights(focus: THREE.Vector3, restore: number, dt: number): void;
 }
@@ -214,6 +216,7 @@ export function buildWorld(physics: Physics): World {
     stampOcclusion(x, z, 0.5, 0.3);
   };
   signAt(1.9, 21.6, 0.2, '路牌', ['← 西：林间小径 · 古树', '→ 东：木桥 · 花甸 · 镜湖', '↑ 北：听风石像 · 遗迹坡道']);
+  signAt(2.2, 43.6, -0.2, '村口路牌', ['苔溪村 —— 沿石板路向北。', '（空格 挥剑 · Shift 翻滚 · E 互动）']);
   signAt(-14.0, 10.9, 0.5, '路牌', ['前方：向阳林。', '林中荆棘精出没，挥剑要果断。']);
   signAt(34.6, 8.0, -0.3, '路牌', ['↑ 北：瀑布潭', '↓ 南：镜湖东岸 —— 水浅处可涉水而行。']);
   signAt(-8.4, -19.6, 0.4, '石碑旁的木牌', ['坡道尽头是心泉遗迹。', '古门只为携符文者开启。']);
@@ -366,6 +369,35 @@ export function buildWorld(physics: Physics): World {
   place(R.buildObelisk(8), SPOT.island.x - 1.2, SPOT.island.y - 0.9, 0.5);
   place(R.buildRubble(41, 0.8), 33.4, -13.4, 0.2);
 
+  // flowers that only bloom once the spring is restored (scaled up from nothing by setBloom)
+  const bloomMeshes: THREE.Mesh[] = [];
+  {
+    const rng = new Rng(555);
+    const geos = [makeFlowers(701, 'poppy', 5, 0.3), makeFlowers(702, 'daisy', 6, 0.32), makeFlowers(703, 'bluebell', 6, 0.3), makeFlowers(704, 'blossom', 5, 0.28)];
+    const rings: Array<[number, number, number, number, number]> = [
+      [SPOT.spring.x, SPOT.spring.y, 3.9, 5.6, 16], [cx, cz, 9.8, 12.2, 22], [px, pz, 5.0, 6.4, 10], [SPOT.statue.x, SPOT.statue.y, 2.4, 4.2, 10],
+      [SPOT.plaza.x, SPOT.plaza.y, 5.6, 7.6, 14], [SPOT.ancientTree.x, SPOT.ancientTree.y + 2, 4.5, 7, 12], [SPOT.ruinGate.x, SPOT.ruinGate.y + 3, 2.4, 5, 8], [SPOT.start.x, SPOT.start.y, 2.5, 6, 10],
+    ];
+    for (const [rx, rz, r0, r1, n] of rings) {
+      for (let i = 0; i < n; i++) {
+        const a = rng.range(0, 6.28), r = rng.range(r0, r1);
+        const x = rx + Math.cos(a) * r, z = rz + Math.sin(a) * r;
+        if (physics.blocked(x, z, 0.35) || heightAt(x, z) < WATER + 0.35) continue;
+        const m = new THREE.Mesh(geos[rng.int(0, 3)], M.plant);
+        m.position.set(x, heightAt(x, z) - 0.02, z);
+        m.rotation.y = rng.range(0, 6.28);
+        m.userData.s = rng.range(0.9, 1.35);
+        m.userData.delay = rng.range(0, 0.55);
+        m.scale.setScalar(0.0001);
+        m.visible = false;
+        m.customDepthMaterial = M.plantDepth;
+        m.receiveShadow = true;
+        group.add(m);
+        bloomMeshes.push(m);
+      }
+    }
+  }
+
   // named gameplay spots
   spots.elder = wpt(-1.3, 17.6);
   spots.child = wpt(-4.6, 15.6);
@@ -411,6 +443,14 @@ export function buildWorld(physics: Physics): World {
     },
     update(time, dt) {
       for (const u of updates) u(time, dt);
+    },
+    setBloom(k) {
+      for (const m of bloomMeshes) {
+        const t = Math.min(1, Math.max(0, (k - m.userData.delay) / 0.45));
+        const e = 1 - Math.pow(1 - t, 3);
+        m.visible = e > 0.01;
+        m.scale.setScalar(Math.max(0.0001, e * m.userData.s));
+      }
     },
     updateLights(focus, restore, dt) {
       lightTimer -= dt;

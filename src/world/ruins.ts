@@ -18,7 +18,7 @@ const TAU = Math.PI * 2;
 let _moss: THREE.MeshStandardMaterial | null = null;
 /** Fuzzy moss cushions (grass texture, tinted by vertex colour). */
 function mossMat(): THREE.MeshStandardMaterial {
-  if (!_moss) _moss = surfMat({ tex: textures().grass, scale: 0.9, rough: 1, roughVar: 0.1, bump: 1.8 });
+  if (!_moss) _moss = surfMat({ tex: textures().rock, scale: 0.9, rough: 1, roughVar: 0.1, bump: 2.4, moss: 1.0, mossColor: 0x56733a });
   return _moss;
 }
 
@@ -345,13 +345,13 @@ function strands(b: Batch, rng: Rng, top: THREE.Vector3, along: THREE.Vector3, o
 
 /** Soft moss cushion sitting on a top surface. */
 function mossPad(b: Batch, rng: Rng, x: number, y: number, z: number, r: number) {
-  const n = rng.int(2, 3);
+  const n = rng.int(3, 4);
   for (let k = 0; k < n; k++) {
-    const rr = r * (k === 0 ? 1 : rng.range(0.45, 0.7));
-    const g = blob(rr, 2, rng.range(0.85, 1.35), rng.range(0.18, 0.26), rng.range(0.85, 1.35));
-    wobble(g, rr * 0.2, 1.5 / rr, rng.int(0, 999), 2);
-    const c = new THREE.Color(rng.pick([0x7d8458, 0x6f7c52, 0x68775a, 0x82804f])).multiplyScalar(rng.range(0.62, 0.85));
-    paint(g, (p, _n, o) => o.copy(c).multiplyScalar(lerp(0.6, 1.1, clamp(p.y / (rr * 0.25) * 0.5 + 0.5))));
+    const rr = r * (k === 0 ? 0.9 : rng.range(0.45, 0.7));
+    const g = blob(rr, 2, rng.range(0.85, 1.3), rng.range(0.3, 0.44), rng.range(0.85, 1.3));
+    wobble(g, rr * 0.1, 1.6 / rr, rng.int(0, 999), 2);
+    const c = new THREE.Color(rng.pick([0xa9b78a, 0x9fb086, 0x98a98a, 0xb0b584])).multiplyScalar(rng.range(0.9, 1.05));
+    paint(g, (p, _n, o) => o.copy(c).multiplyScalar(lerp(0.78, 1.05, clamp(p.y / (rr * 0.25) * 0.5 + 0.5))));
     g.rotateY(rng.range(0, TAU));
     const a = rng.range(0, TAU), d = k === 0 ? 0 : r * rng.range(0.6, 1.0);
     g.translate(x + Math.sin(a) * d, y - rr * 0.04, z + Math.cos(a) * d);
@@ -1144,6 +1144,8 @@ export function buildStatue(seed: number): Built {
   const b = new Batch();
   const rune = litRune(0.05);
   const glow = glowMat(PAL.rune, 0);
+  // dormant offering bowl reads as dark rain water rather than a black hole
+  glow.color.set(0x41605a); glow.roughness = 0.16; glow.envMapIntensity = 0.9;
   const stone = RS().mossy;
   const tintBody = new THREE.Color(0.98, 1.0, 0.99);
   // plinth

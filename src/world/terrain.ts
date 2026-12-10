@@ -182,7 +182,9 @@ float gSurfH = 0.5; float gWet = 0.0; float gCaust = 0.0; float gRough = 0.95;`,
   h = mix(h, r.a, rw);
 
   // shoreline: sand & pebbles, wet band, underwater algae
-  float level = (vWPos.y > 2.2) ? uWater.y : uWater.x;
+  // the upper water only exists along the plateau stream (x≈24, north of the falls); elsewhere high ground is dry
+  float upper = step(2.2, vWPos.y) * step(abs(vWPos.x - 24.5), 7.5) * step(vWPos.z, -20.5);
+  float level = upper > 0.5 ? uWater.y : (vWPos.y > 2.2 ? -100.0 : uWater.x);
   float rel = vWPos.y - level;
   float sw = smoothstep(0.42, 0.12, rel + (s.a - 0.5) * 0.3 + (nB.r - 0.5) * 0.2);
   vec3 sand = s.rgb * mix(vec3(1.0), vec3(0.8, 0.86, 0.82), smoothstep(0.0, -1.4, rel));

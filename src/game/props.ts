@@ -136,7 +136,9 @@ export class Pots {
 // ---------------------------------------------------------------- cuttable tall grass
 
 export class TallGrass {
-  private tufts: Array<{ mesh: THREE.Mesh; x: number; z: number; cut: boolean; regrow: number }> = [];
+  private tufts: Array<{ im: THREE.InstancedMesh; idx: number; x: number; y: number; z: number; rot: number; s: number; cut: boolean; regrow: number }> = [];
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
   constructor(private ctx: Ctx) {
     const M = mats();
     const geos = [makeTallGrass(1, 1), makeTallGrass(2, 1.15), makeTallGrass(3, 0.9)];
@@ -146,25 +148,40 @@ export class TallGrass {
       [-3.5, 36.5, 2.8, 12], [5.5, 43.5, 2.6, 10], [11.5, 33.5, 2.4, 9], [-7.5, -7.5, 2.6, 10], [13.5, -3.5, 2.6, 10], [27.5, -9.5, 2.2, 8],
       [9.5, -29.5, 2.4, 8], [-17.5, -31.5, 2.4, 8], [14.5, -41.5, 2.8, 10], [-36.5, 19.5, 2.4, 9],
     ];
+    const spots: Array<{ g: number; x: number; y: number; z: number; rot: number; s: number }> = [];
     for (const [cx, cz, r, n] of fields) {
       let placed = 0;
       for (let k = 0; k < n * 5 && placed < n; k++) {
         const a = rng.range(0, 6.28), d = Math.sqrt(rng.next()) * r;
         const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
         if (pathAt(x, z) > 0.18 || waterDepthAt(x, z) > 0 || slopeAt(x, z) > 0.5 || heightAt(x, z) < -0.3) continue;
-        if (this.tufts.some((t) => Math.hypot(t.x - x, t.z - z) < 0.55)) continue;
+        if (spots.some((t) => Math.hypot(t.x - x, t.z - z) < 0.55)) continue;
         if (ctx.physics.blocked(x, z, 0.3)) continue;
-        const mesh = new THREE.Mesh(geos[rng.int(0, 2)], M.plant);
-        mesh.position.set(x, heightAt(x, z) - 0.03, z);
-        mesh.rotation.y = rng.range(0, 6.28);
-        mesh.scale.setScalar(rng.range(0.95, 1.3));
-        mesh.receiveShadow = true;
-        mesh.customDepthMaterial = M.plantDepth;
-        ctx.root.add(mesh);
-        this.tufts.push({ mesh, x, z, cut: false, regrow: 0 });
+        spots.push({ g: rng.int(0, 2), x, y: heightAt(x, z) - 0.03, z, rot: rng.range(0, 6.28), s: rng.range(0.95, 1.3) });
         placed++;
       }
     }
+    // one instanced draw per tuft shape instead of a mesh per tuft
+    geos.forEach((geo, gi) => {
+      const list = spots.filter((t) => t.g === gi);
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(geo, M.plant, list.length);
+      im.receiveShadow = true;
+      im.customDepthMaterial = M.plantDepth;
+      im.frustumCulled = false;
+      list.forEach((t, idx) => {
+        const tuft = { im, idx, x: t.x, y: t.y, z: t.z, rot: t.rot, s: t.s, cut: false, regrow: 0 };
+        this.tufts.push(tuft);
+        this.place(tuft);
+      });
+      ctx.root.add(im);
+    });
+  }
+  private place(t: TallGrass['tufts'][number]) {
+    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, t.rot);
+    this.m.compose(new THREE.Vector3(t.x, t.y, t.z), this.q, new THREE.Vector3(t.s, t.cut ? t.s * 0.2 : t.s, t.s));
+    t.im.setMatrixAt(t.idx, this.m);
+    t.im.instanceMatrix.needsUpdate = true;
   }
   swing(s: Swing): number {
     let n = 0;
@@ -172,9 +189,8 @@ export class TallGrass {
       if (t.cut || !inArc(s.x, s.z, s.fx, s.fz, s.reach + 0.1, s.cosArc, t.x, t.z, 0.3)) continue;
       t.cut = true;
       t.regrow = 75 + Math.random() * 40;
-      t.mesh.userData.s = t.mesh.scale.x;
-      t.mesh.scale.y = t.mesh.scale.x * 0.2;
-      const y = t.mesh.position.y + 0.5;
+      this.place(t);
+      const y = t.y + 0.5;
       this.ctx.fx.burst('leaf', t.x, y, t.z, 9, { color: 0x8fc050, speed: 2.4, up: 2.6, dirX: s.fx * 0.6, dirZ: s.fz * 0.6 });
       this.ctx.loot(t.x, y, t.z, 0.22);
       n++;
@@ -188,7 +204,7 @@ export class TallGrass {
       t.regrow -= dt;
       if (t.regrow <= 0 && Math.hypot(t.x - this.ctx.player.pos.x, t.z - this.ctx.player.pos.z) > 14) {
         t.cut = false;
-        t.mesh.scale.y = t.mesh.userData.s;
+        this.place(t);
       }
     }
   }

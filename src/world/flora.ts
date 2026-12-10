@@ -20,7 +20,7 @@ export const FOLIAGE: Record<string, Palette> = {
   oakDeep: { dark: C(0x2b4f30), mid: C(0x41703a), light: C(0x76974a) },
   birch: { dark: C(0x6a8a3c), mid: C(0x9db252), light: C(0xd3cf6c) },
   pine: { dark: C(0x274a3c), mid: C(0x3a6a50), light: C(0x74a27a) },
-  blossom: { dark: C(0xd58aa2), mid: C(0xf2b6c6), light: C(0xfff1f3) },
+  blossom: { dark: C(0xe59db2), mid: C(0xf4bccb), light: C(0xfde6ea) },
   willow: { dark: C(0x5c8040), mid: C(0x8dab55), light: C(0xc6cf78) },
   bush: { dark: C(0x3a6332), mid: C(0x5b8a3c), light: C(0x9cb756) },
   bushBlue: { dark: C(0x315646), mid: C(0x4f8264), light: C(0x93bb8c) },
@@ -493,7 +493,7 @@ export function makeFern(seed: number, s = 1): THREE.BufferGeometry {
     _c.copy(_dir).multiplyScalar(L * 0.5);
     _n.set(-Math.cos(a) * Math.cos(tilt), Math.sin(tilt), -Math.sin(a) * Math.cos(tilt)).normalize();
     const t = rng.range(0.3, 1);
-    _col.setRGB(0.42, 0.6, 0.36).lerp(new THREE.Color(0.8, 0.92, 0.6), t);
+    _col.setRGB(0.3, 0.5, 0.26).lerp(new THREE.Color(0.62, 0.8, 0.36), t);
     cards.quad(_c, _n, L * 0.36, L, uv, _sn.set(_n.x * 0.4, 1, _n.z * 0.4).normalize(), _col, 0.05, rng.next(), 0, _dir.clone().negate(), 0.7, 2);
   }
   return cards.build();

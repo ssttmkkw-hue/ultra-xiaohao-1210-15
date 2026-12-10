@@ -102,7 +102,7 @@ export function buildNature(): NatureResult {
   placeTree(makeAncient(77), SPOT.ancientTree.x, SPOT.ancientTree.y, 1, 0);
   const blossoms: Array<[number, number, number]> = [[-14.6, 17.4, 0.85], [12.8, 12.2, 0.8], [33.5, 2.2, 0.9], [12.2, 31.4, 0.75], [-5.8, 34.2, 0.7], [39.5, 9.5, 0.8]];
   blossoms.forEach(([x, z, s], i) => placeTree(makeBlossom(200 + i, s), x, z));
-  const willows: Array<[number, number, number]> = [[13.0, 38.8, 1.05], [31.6, 37.4, 0.8], [19.4, -13.2, 0.95], [38.5, 34.5, 1.0]];
+  const willows: Array<[number, number, number]> = [[13.0, 38.8, 1.05], [30.0, 35.3, 0.62], [19.4, -13.2, 0.95], [38.5, 34.5, 1.0]];
   willows.forEach(([x, z, s], i) => placeTree(makeWillow(300 + i, s), x, z));
   const birches: Array<[number, number, number]> = [
     [19.2, 6.5, 1], [19.6, 17.2, 0.9], [26.4, 8.2, 1.05], [27.2, 17.5, 0.95], [25.8, 1.5, 0.9], [-2.8, 30.2, 1], [5.6, 30.5, 0.9], [13.5, 17.2, 0.85],

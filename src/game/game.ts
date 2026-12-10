@@ -86,6 +86,7 @@ export class Game {
   private qualityName: QualityName = 'high';
   /** test hook: when true the RAF loop idles and a script drives update() directly */
   manual = false;
+  private script: Array<[string, number]> = [];
 
   f = {
     metElder: false, runes: [false, false, false], forestShown: false, gateOpen: false, gateSeen: false, puzzleSolved: false,
@@ -100,6 +101,7 @@ export class Game {
     const coarse = matchMedia('(pointer: coarse)').matches;
     const saved = (P.get('q') || localStorage.getItem('mossbrook.q') || (coarse ? 'low' : 'high')) as QualityName;
     this.qualityName = QUALITY[saved] ? saved : 'high';
+    this.autoQ = !P.get('q') && !localStorage.getItem('mossbrook.q') && !P.get('frames') && !navigator.webdriver;
     ui.setLoading(0.05);
     await nextFrame();
     textures();
@@ -188,7 +190,7 @@ export class Game {
     });
 
     // ui wiring
-    ui.onQuality = (q) => this.setQuality(q);
+    ui.onQuality = (q) => this.setQuality(q, true);
     ui.onVolume = (v) => { this.audio.setVolume(v); localStorage.setItem('mossbrook.v', String(v)); };
     ui.onBlip = () => this.audio.talkBlip(0.9 + Math.random() * 0.25);
     ui.onPause = (p) => { this.audio.play('uiOpen'); this.audio.duck(p ? 0.6 : 0, 0.3); };
@@ -329,9 +331,28 @@ export class Game {
     else t = `寻回散落的自然符文（${n}/3）`;
     this.ui.objective(t);
   }
-  private setQuality(q: QualityName) {
+  /** if nobody chose a quality, step down automatically when the first seconds of play run slowly */
+  private autoQuality(realDt: number) {
+    if (!this.autoQ || this.mode !== 'play' || this.ui.paused) return;
+    this.perfT += realDt;
+    this.perfN++;
+    if (this.perfT < 4) return;
+    const fps = this.perfN / this.perfT;
+    this.perfT = 0; this.perfN = 0;
+    if (fps < 31 && this.qualityName !== 'low') {
+      const next: QualityName = this.qualityName === 'high' ? 'medium' : 'low';
+      this.setQuality(next);
+      this.ui.markSetting('q', next);
+    } else this.autoQ = fps < 45 && this.qualityName !== 'low' ? this.autoQ : false;
+    if (++this.perfRounds >= 3) this.autoQ = false;
+  }
+  private autoQ = false;
+  private perfT = 0;
+  private perfN = 0;
+  private perfRounds = 0;
+  private setQuality(q: QualityName, user = false) {
     this.qualityName = q;
-    localStorage.setItem('mossbrook.q', q);
+    if (user) { localStorage.setItem('mossbrook.q', q); this.autoQ = false; }
     this.stage.setQuality(QUALITY[q]);
     this.grass.setDensity(QUALITY[q].grass);
   }
@@ -339,6 +360,7 @@ export class Game {
   private applyMood(r: number) {
     this.restore = r;
     G.uRestore.value = r;
+    this.world.setBloom(r);
     const post = this.stage.post.params;
     post.warmth = lerp(0.42, 0.82, r);
     post.saturation = lerp(1.0, 1.12, r);
@@ -357,12 +379,13 @@ export class Game {
   private showTitle() {
     this.mode = 'title';
     this.ui.showTitle(true);
-    this.cam.snap(new THREE.Vector3(1.5, 0.3, 19), 'village');
-    this.cam.setShot({ target: new THREE.Vector3(1.5, 0.3, 19), distance: 44, ease: 0.01 });
+    this.cam.cut({ target: new THREE.Vector3(1.5, 0.3, 19), distance: 44, ease: 4 });
     void this.ui.fade(0, 1.6);
     this.audio.setMusic('title');
     this.input.anyKey = false;
   }
+  private playT0 = 0;
+  private debugShot: Parameters<CameraRig['setShot']>[0] = null;
   private async startPlay(skip = false) {
     if (this.mode === 'play') return;
     this.mode = 'play';
@@ -370,17 +393,27 @@ export class Game {
     void this.audio.resume();
     this.audio.play('uiConfirm');
     if (!skip) { ui.showTitle(false); await ui.fade(1, 0.9); }
-    this.cam.setShot(null);
-    this.cam.snap(this.player.pos, 'village');
+    this.playT0 = this.time;
+    if (this.debugShot) this.cam.cut(this.debugShot);
+    else { this.cam.setShot(null); this.cam.snap(this.player.pos, 'village'); }
     this.zone = zoneAt(this.player.pos.x, this.player.pos.z);
     this.setMusic(MUSIC[this.zone]);
-    ui.showHud(true);
+    ui.showHud(!this.debugShot);
     this.objective();
+    // ?pre=N : fast-forward N seconds of simulation before the first rendered frame (automated screenshots)
+    const pre = +(this.params.get('pre') || 0);
+    if (skip && pre) {
+      this.manual = true;
+      for (let t = 0; t < pre; t += 0.05) { this.time += 0.05; this.update(0.05); await null; await null; await null; }
+      this.manual = false;
+    }
     await ui.fade(0, skip ? 0.3 : 1.4);
     if (!skip && !this.f.intro) {
       this.f.intro = true;
       this.zoneShown = 'village';
       ui.showArea('苔溪谷', 'Mossbrook Vale');
+      await this.wait(3.4);
+      if (!this.busy) await this.talk(this.say(undefined, '苔溪谷的心泉沉寂已久，溪水一天比一天瘦。', '听说村里的长老在等一位愿意帮忙的旅人——沿着石板路向北，就是苔溪村。'));
     }
   }
   private setMusic(m: MusicMood) {
@@ -727,6 +760,7 @@ export class Game {
   // ================================================================ per-frame
   private frame(now: number) {
     requestAnimationFrame((t) => this.frame(t));
+    this.autoQuality((now - this.last) / 1000);
     const dt = Math.min(0.05, Math.max(0.001, (now - this.last) / 1000));
     this.last = now;
     if (this.manual) return;
@@ -738,9 +772,10 @@ export class Game {
     this.time += dt;
     this.update(dt);
     this.stage.render(dt);
-    this.frames++;
+    if (this.mode === 'play' || !(this.params.get('auto') || this.params.get('view'))) this.frames++;
     const max = +(this.params.get('frames') || 0);
-    if (max && this.frames >= max) (window as unknown as Record<string, unknown>).__done = true;
+    // frame-limited runs (automated screenshots) freeze on their last frame so action poses can be captured
+    if (max && this.frames >= max) { (window as unknown as Record<string, unknown>).__done = true; this.manual = true; }
   }
 
   private update(dt: number) {
@@ -751,6 +786,13 @@ export class Game {
       t.t += dt;
       t.fn(Math.min(1, t.t / t.dur));
       if (t.t >= t.dur) { this.timers.splice(i, 1); t.resolve(); }
+    }
+    // scripted inputs for automated screenshots: ?act=attack@0.1,roll@0.6 / ?move=x,y
+    while (this.mode === 'play' && this.script.length && this.time - this.playT0 >= this.script[0][1]) {
+      const [a] = this.script.shift()!;
+      this.input.touchPress(a as never, true);
+      this.input.touchPress(a as never, false);
+      this.input.update();
     }
     ui.update(dt);
     if (this.mode === 'title') {
@@ -825,8 +867,8 @@ export class Game {
     if (z !== this.zone) { this.zone = z; this.zoneT = 0; }
     this.zoneT += dt;
     if (this.mode === 'play' && !this.busy) {
-      if (this.zoneT > 1.2 && AREA[z] && this.zoneShown !== z) { this.zoneShown = z; ui.showArea(...AREA[z]!); }
       const fighting = f.guardianAwake && !f.guardianDead;
+      if (!fighting && this.zoneT > 1.2 && AREA[z] && this.zoneShown !== z) { this.zoneShown = z; ui.showArea(...AREA[z]!); }
       if (!fighting && this.zoneT > 1.2 && this.music !== 'none') this.setMusic(f.restored ? 'restored' : MUSIC[z]);
       if ((this.checkT -= dt) <= 0) {
         this.checkT = 1.5;
@@ -859,13 +901,17 @@ export class Game {
     if (P.get('gate')) { f.gateOpen = true; this.world.gate.setOpen(1); this.world.gate.door.enabled = false; [0, 1].forEach((i) => this.world.gate.setRuneLit(i, 1)); }
     if (P.get('restore')) { this.applyMood(1); f.restored = true; this.world.spring.setAwake(1); this.world.statue.setAwake(1); this.world.lanterns.forEach((l) => l.setLit(true)); [0, 1, 2].forEach((i) => this.world.spring.setSocketLit(i, 1)); }
     if (P.get('lit')) { this.world.lanterns.forEach((l) => l.setLit(true)); this.world.braziers.forEach((b) => b.setLit(1)); }
+    this.script = (P.get('act') || '').split(',').filter(Boolean).map((x) => [x.split('@')[0], +(x.split('@')[1] || 0)] as [string, number]);
+    const mv = P.get('move')?.split(',').map(Number);
+    if (mv) this.input.setTouchMove(mv[0], mv[1], true);
+    if (P.get('hp')) { p.health = +P.get('hp')!; this.syncHud(); }
     const view = P.get('view')?.split(',').map(Number);
     if (view) {
       const t = new THREE.Vector3(view[0], heightAt(view[0], view[1]), view[1]);
       const pitch = P.get('pitch') ? THREE.MathUtils.degToRad(+P.get('pitch')!) : undefined;
       this.cam.snap(t, zoneAt(view[0], view[1]));
-      setTimeout(() => this.cam.setShot({ target: t, distance: view[2] || 30, ease: 0.01, pitch }), 0);
-      this.ui.showHud(false);
+      this.debugShot = { target: t, distance: view[2] || 30, ease: 0.01, pitch };
+      this.cam.cut(this.debugShot);
     }
     const w = window as unknown as Record<string, unknown>;
     w.__game = this;

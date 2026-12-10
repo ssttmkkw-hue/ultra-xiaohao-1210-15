@@ -47,6 +47,15 @@ export class CameraRig {
     if (s) this.shotEase = Math.max(0.01, s.ease);
   }
   private shotEase = 1;
+  /** Hard cut to a shot (no easing) – title screen, debug views. */
+  cut(s: Shot) {
+    this.setShot(s);
+    this.shotBlend = 1;
+    this.focus.copy(s.target);
+    this.look.set(0, 0, 0);
+    this.distance = s.distance;
+    this.pitch = s.pitch ?? CAMERA.pitch;
+  }
   shake(amount: number) {
     this.trauma = Math.min(1, this.trauma + amount);
   }
