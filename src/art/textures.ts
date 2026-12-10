@@ -483,12 +483,12 @@ function texLeafAtlas(): THREE.DataTexture {
   const [c, g] = canvas(S);
   const rng = new Rng(3);
   g.clearRect(0, 0, S, S);
-  const light = hex(0xe6efb4), mid = hex(0xbfd68a), dark = hex(0x86a85c), vein = hex(0x6f8c4c);
+  const light = hex(0xf6f6ec), mid = hex(0xd9dccb), dark = hex(0xa9af98), vein = hex(0x7d846e);
 
   const clump = (ox: number, oy: number, nLeaves: number, lenA: number, lenB: number, lob: number) => {
     const cx = ox + C / 2, cy = oy + C / 2;
     // twigs
-    g.strokeStyle = 'rgba(92,74,52,0.9)';
+    g.strokeStyle = 'rgba(120,104,88,0.9)';
     g.lineCap = 'round';
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3), r = rng.range(90, 170);
@@ -525,19 +525,19 @@ function texLeafAtlas(): THREE.DataTexture {
       g.save();
       g.translate(bx, by);
       g.rotate(ang);
-      g.strokeStyle = 'rgba(96,78,56,1)';
-      g.lineWidth = 5;
+      g.strokeStyle = 'rgba(120,104,88,1)';
+      g.lineWidth = 6;
       g.beginPath();
       g.moveTo(0, 0);
       g.lineTo(len, 0);
       g.stroke();
-      for (let i = 0; i < len; i += 5) {
+      for (let i = 0; i < len; i += 3.2) {
         const t = i / len;
-        const nl = (1 - t * 0.75) * 46 * rng.range(0.8, 1.15);
+        const nl = (1 - t * 0.7) * 40 * rng.range(0.8, 1.15);
         for (const s of [-1, 1]) {
           const colr = mix3(dark, light, rng.next() * 0.9);
           g.strokeStyle = rgbCss(colr, 1);
-          g.lineWidth = rng.range(2.4, 3.8);
+          g.lineWidth = rng.range(3.0, 4.6);
           g.beginPath();
           g.moveTo(i, 0);
           g.lineTo(i + nl * 0.55, s * nl);
@@ -546,11 +546,11 @@ function texLeafAtlas(): THREE.DataTexture {
       }
       g.restore();
     };
-    const bx = ox + C / 2, by = oy + C - 24;
-    spray(bx, by, -Math.PI / 2, 440);
-    for (let i = 0; i < 6; i++) {
-      const t = 0.15 + (i / 6) * 0.6;
-      for (const s of [-1, 1]) spray(bx, by - t * 440, -Math.PI / 2 + s * rng.range(0.7, 1.0), (1 - t) * 240 + 50);
+    const bx = ox + C / 2, by = oy + C - 16;
+    spray(bx, by, -Math.PI / 2, 470);
+    for (let i = 0; i < 4; i++) {
+      const t = 0.2 + (i / 4) * 0.5;
+      for (const s of [-1, 1]) spray(bx, by - t * 470, -Math.PI / 2 + s * rng.range(0.45, 0.6), (1 - t) * 200 + 40);
     }
   }
   // hanging strand: a drooping stem with paired leaves (V runs downward)
@@ -563,7 +563,7 @@ function texLeafAtlas(): THREE.DataTexture {
       for (let i = 0; i < segs; i++) {
         const t = i / segs;
         const nx = x0 + Math.sin(t * 5 + sIdx * 2) * 22, ny = oy + 8 + (t + 1 / segs) * (C - 40) * rng.range(0.97, 1.0) * (0.86 + sIdx * 0.06);
-        g.strokeStyle = 'rgba(110,128,70,1)';
+        g.strokeStyle = 'rgba(150,154,130,1)';
         g.lineWidth = 3.5;
         g.beginPath();
         g.moveTo(px, py);
@@ -622,20 +622,22 @@ function texPlantAtlas(): THREE.DataTexture {
   });
   // grass tuft – several blades fanning from bottom centre
   cell(1, 0, () => {
-    for (let i = 0; i < 13; i++) {
-      const a = -Math.PI / 2 + (i - 6) * 0.14 + rng.range(-0.05, 0.05);
-      const len = rng.range(150, 236);
+    for (let i = 0; i < 21; i++) {
+      const k = (i * 7) % 21;
+      const a = -Math.PI / 2 + (k - 10) * 0.075 + rng.range(-0.06, 0.06);
+      const len = rng.range(120, 240) * (1 - Math.abs(k - 10) * 0.025);
       const fill = mix3(dark, light, rng.next());
-      const bx = 128 + (i - 6) * 5;
-      const tx = bx + Math.cos(a) * len, ty = 252 + Math.sin(a) * len;
-      const gr = g.createLinearGradient(bx, 252, tx, ty);
-      gr.addColorStop(0, rgbCss(mul3(fill, 0.62)));
+      const bx = 128 + (k - 10) * 6.5;
+      const tx = bx + Math.cos(a) * len + rng.range(-14, 14), ty = 254 + Math.sin(a) * len;
+      const gr = g.createLinearGradient(bx, 254, tx, ty);
+      gr.addColorStop(0, rgbCss(mul3(fill, 0.6)));
       gr.addColorStop(1, rgbCss(mul3(fill, 1.06)));
       g.fillStyle = gr;
+      const hw = rng.range(8, 13);
       g.beginPath();
-      g.moveTo(bx - 7, 254);
-      g.quadraticCurveTo(bx + Math.cos(a) * len * 0.5 - 8, 252 + Math.sin(a) * len * 0.5, tx, ty);
-      g.quadraticCurveTo(bx + Math.cos(a) * len * 0.5 + 8, 252 + Math.sin(a) * len * 0.5, bx + 7, 254);
+      g.moveTo(bx - hw, 256);
+      g.quadraticCurveTo(bx + Math.cos(a) * len * 0.5 - hw, 254 + Math.sin(a) * len * 0.5, tx, ty);
+      g.quadraticCurveTo(bx + Math.cos(a) * len * 0.5 + hw, 254 + Math.sin(a) * len * 0.5, bx + hw, 256);
       g.fill();
     }
   });

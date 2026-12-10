@@ -16,7 +16,7 @@ vec3 grassMacro(vec2 xz, sampler2D nz) {
   vec3 col = mix(vec3(0.80, 0.93, 0.86), vec3(1.16, 1.10, 0.84), smoothstep(0.3, 0.72, a));
   col = mix(col, vec3(0.74, 0.9, 0.82), smoothstep(0.55, 0.8, b) * 0.6);
   col *= 0.92 + c * 0.16;
-  return col;
+  return col * vec3(1.1, 0.96, 0.9);
 }
 `;
 
@@ -158,7 +158,7 @@ float gSurfH = 0.5; float gWet = 0.0; float gCaust = 0.0; float gRough = 0.95;`,
 
   // paths – dirt creeps between tufts using the height channels
   float pw = smoothstep(0.26, 0.6, ctl.r + (d.a - g.a) * 0.3 + (nB.r - 0.5) * 0.25);
-  vec3 dirt = d.rgb * mix(vec3(1.0), vec3(1.22, 1.14, 1.02), ctl.b);
+  vec3 dirt = mix(vec3(dot(d.rgb, vec3(0.333))), d.rgb, 0.8) * mix(vec3(1.22, 1.2, 1.15), vec3(1.5, 1.45, 1.36), ctl.b);
   dirt = mix(dirt, dirt * vec3(0.9, 0.86, 0.8), smoothstep(0.5, 0.8, nA.g));
   col = mix(col, dirt, pw);
   h = mix(h, d.a, pw);

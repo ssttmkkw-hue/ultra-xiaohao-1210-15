@@ -151,7 +151,7 @@ float gSurfH = 0.5; float gMoss = 0.0;`,
 if (uMoss > 0.0) {
   float mn = texture2D(uNoiseTex, vWPos.xz * 0.11).g * 0.6 + texture2D(uNoiseTex, vWPos.xz * 0.53 + vWPos.y * 0.2).r * 0.4;
   float up = normalize(vWNrm).y;
-  gMoss = smoothstep(0.75 - uMoss * 0.75, 1.0 - uMoss * 0.35, up * 0.55 + mn * 0.6 + (gSurfH - 0.5) * -0.25);
+  gMoss = smoothstep(1.0 - uMoss, 1.25 - uMoss, up * 0.5 + mn * 0.5 + (0.5 - gSurfH) * 0.2);
   vec3 mc = uMossColor * (0.75 + 0.5 * texture2D(uNoiseTex, vWPos.xz * 1.7).a);
   diffuseColor.rgb = mix(diffuseColor.rgb, mc, gMoss * 0.9);
 }`,
@@ -264,7 +264,7 @@ float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00
 {
   // cheap translucency: leaves glow slightly when the sun is behind them
   float back = pow(clamp(dot(normalize(vViewPosition), -sunV) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.6) * back * ${trans.toFixed(3)} * 0.35;
+  totalEmissiveRadiance += diffuseColor.rgb * (vec3(1.0, 0.95, 0.6) * back * ${trans.toFixed(3)} * 0.3 + vec3(0.07, 0.085, 0.1));
 }`,
       );
   };
@@ -317,6 +317,7 @@ export interface MatLib {
   ruin: THREE.MeshStandardMaterial;
   ruinMossy: THREE.MeshStandardMaterial;
   pottery: THREE.MeshStandardMaterial;
+  flagstone: THREE.MeshStandardMaterial;
   dirt: THREE.MeshStandardMaterial;
   leaf: THREE.MeshStandardMaterial;
   leafSee: THREE.MeshStandardMaterial;
@@ -345,6 +346,7 @@ export function mats(): MatLib {
     brass: surfMat({ tex: T.metal, scale: 2, rough: 0.38, roughVar: 0.4, bump: 1.0, metal: 0.9, color: 0xe2b566, envIntensity: 1.2 }),
     ruin: surfMat({ tex: T.ruin, scale: 0.36, rough: 0.93, roughVar: 0.3, bump: 2.4, moss: 0.3 }),
     ruinMossy: surfMat({ tex: T.ruin, scale: 0.36, rough: 0.93, roughVar: 0.3, bump: 2.4, moss: 0.7 }),
+    flagstone: surfMat({ tex: T.rock, scale: 0.7, rough: 0.88, roughVar: 0.3, bump: 1.6, moss: 0.1 }),
     pottery: surfMat({ tex: T.plaster, scale: 1.4, rough: 0.6, roughVar: 0.3, bump: 0.8 }),
     dirt: surfMat({ tex: T.dirt, scale: 0.4, rough: 1.0, roughVar: 0.1, bump: 1.6 }),
     leaf: leafMat({}),

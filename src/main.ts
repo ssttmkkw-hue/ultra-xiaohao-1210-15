@@ -6,6 +6,9 @@ import { CAMERA } from './art/style';
 import { buildTerrain } from './world/terrain';
 import { heightAt } from './world/layout';
 import { Grass } from './world/grass';
+import { buildNature } from './world/nature';
+import { buildWater, buildWaterfall } from './world/water';
+import { SPOT } from './world/layout';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -16,7 +19,11 @@ const stage = new Stage(canvas, QUALITY[qn] ?? QUALITY.high);
 stage.resize();
 window.addEventListener('resize', () => stage.resize());
 
+const nature = buildNature();
+stage.scene.add(nature.group);
 stage.scene.add(buildTerrain());
+stage.scene.add(buildWater());
+stage.scene.add(buildWaterfall(SPOT.waterfall.x, -23.4, -20.6, 2.8));
 const grass = new Grass();
 grass.setDensity(stage.quality.grass);
 stage.scene.add(grass.group);
@@ -31,6 +38,8 @@ stage.camera.lookAt(target);
 stage.shadowFocus.copy(target);
 stage.post.focus = dist;
 
+const maxFrames = +(params.get('frames') || 0);
+if (maxFrames) (window as any).__done = false;
 let last = performance.now();
 let frames = 0;
 function loop(now: number) {
@@ -39,6 +48,7 @@ function loop(now: number) {
   stage.render(dt);
   frames++;
   if (frames === 3) (window as any).__ready = true;
+  if (maxFrames && frames >= maxFrames) { (window as any).__done = true; return; }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

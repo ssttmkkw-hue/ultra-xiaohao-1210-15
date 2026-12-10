@@ -51,7 +51,7 @@ export const PAL = {
   roofPlum: 0x6e4a5c,
   // water
   waterShallow: 0x7fd6c4,
-  waterDeep: 0x1d5a74,
+  waterDeep: 0x1c5c68,
   // accents
   lantern: 0xffc56e,
   rune: 0x7ff0d0,

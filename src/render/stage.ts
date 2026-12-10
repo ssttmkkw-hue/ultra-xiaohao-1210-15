@@ -52,11 +52,11 @@ export class Stage {
     sh.radius = 2.2;
     this.scene.add(this.sun, this.sun.target);
 
-    this.hemi = new THREE.HemisphereLight(PAL.skyFill, PAL.groundBounce, 1.15);
+    this.hemi = new THREE.HemisphereLight(PAL.skyFill, PAL.groundBounce, 1.5);
     this.scene.add(this.hemi);
 
     this.scene.environment = this.buildEnvironment();
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.7;
 
     this.post = new PostFX(r, textures().noise, quality);
     this.updateShadowRig();

@@ -90,7 +90,9 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tColor; uniform vec2 uTexel; uniform float uThreshold; uniform float uKnee;
 vec3 pre(vec2 uv) {
-  vec3 c = min(texture2D(tColor, uv).rgb, vec3(24.0));
+  vec3 c = texture2D(tColor, uv).rgb;
+  if (!(c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0)) c = vec3(0.0);
+  c = min(c, vec3(24.0));
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee);
   soft = soft * soft / (4.0 * uKnee + 1e-4);
@@ -232,7 +234,7 @@ export class PostFX {
     dof: 9,
     focusRange: 4.2,
     tilt: 1.6,
-    saturation: 1.12,
+    saturation: 1.04,
     contrast: 1.06,
     vignette: 0.3,
     grain: 0.02,
