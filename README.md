@@ -5,6 +5,15 @@
 
 > 心泉沉寂，溪水渐瘦。寻回散落的三枚自然符文，唤醒遗迹深处的泉眼，让山谷重新苏醒。
 
+| | |
+|---|---|
+| ![标题画面](docs/screenshots/title.jpg) | ![复苏后的苔溪村](docs/screenshots/village.jpg) |
+| ![向阳林中的战斗](docs/screenshots/combat.jpg) | ![心泉遗迹的守卫](docs/screenshots/boss.jpg) |
+| ![镜湖栈桥](docs/screenshots/lake.jpg) | ![瀑布下的溪潭](docs/screenshots/stream.jpg) |
+| ![面包房](docs/screenshots/bakery.jpg) | ![复苏的心泉](docs/screenshots/spring.jpg) |
+
+（截图为无头浏览器软件渲染的实机画面，更多见 `docs/screenshots/`。）
+
 ## 运行
 
 ```bash
@@ -51,7 +60,27 @@ npm run typecheck  # TypeScript 检查
 
 开发辅助：
 - `dev.html?asset=<模块>:<名称>`：单资产预览（如 `buildings:elder`、`creatures:guardian`、`character:heroPoses`）。
-- 主页面调试参数：`?auto=1` 跳过标题，`&pos=x,z` 出生点，`&runes=3` 直接持有符文，`&gate=1` 开门，`&restore=1` 复苏后状态，`&q=low|medium|high` 画质，`&view=x,z,dist` 自由取景。
+- 主页面调试参数：`?auto=1` 跳过标题，`&pos=x,z[,朝向]` 出生点，`&runes=3` 直接持有符文，`&gate=1` 开门，`&restore=1` 复苏后状态，`&lit=1` 点亮灯火，`&q=low|medium|high` 画质，`&view=x,z,dist` 自由取景，`&act=attack@0.1,roll@0.6` 脚本化按键，`&move=x,y` 持续移动，`&pre=秒` 先快进模拟，`&frames=N` 渲染 N 帧后定格（截图用）。
+- `node tools/shot.cjs <url> <out.png> [宽] [高]`：无头截图（`TOUCH=1` 模拟触屏设备）；`node tools/sim.cjs`：无头跑通整条主线（`QUICK=1` 只验证结局演出）。
+
+## 画质与性能
+
+- 三档画质（暂停菜单可切换并记忆）：**高** = MSAA×4 + SSAO + 移轴景深 + 4096 阴影；**中** = MSAA×2 + SSAO + 2048 阴影；**低** = 无 MSAA / SSAO、1024 阴影、草量 40%。
+- 渲染分辨率按像素预算封顶（高档约 1440p 等效），4K / 视网膜屏不会成倍加重负担。
+- 未手动选择画质时，开局头几秒会按实际帧率自动降档（高档目标 60 FPS，中 / 低档保证 30 FPS 以上）；触屏设备默认从低档起步。
+- 打包体积约 1.1 MB（gzip 后约 0.32 MB），无任何需要下载的贴图 / 模型 / 音频文件。
+
+## 验证情况
+
+| 项目 | 方式 | 结果 |
+|---|---|---|
+| 类型检查 / 打包 | `npm run typecheck`、`npm run build` | 通过 |
+| 主线可通关 | `node tools/sim.cjs`：无头浏览器驱动真实游戏逻辑，从村口走到结局（对话、清怪、取三符文、开门、推石机关、Boss 战、复苏演出、结局后自由行动），并用洪泛检查各关键地点的可达性 | 通过 |
+| 画面 | `tools/shot.cjs` 在无头 Chromium（SwiftShader 软件渲染）下逐区域截图并人工审查、多轮迭代 | 见 `docs/screenshots/` |
+| 触屏布局 | 触屏设备模拟截图（虚拟摇杆 / 按键 / 竖屏提示） | 布局正常 |
+| **真机帧率** | 开发环境没有 GPU，只能软件渲染 | **未实测**——靠三档画质 + 像素预算 + 自动降档兜底 |
+| **音频听感** | 无头环境无法试听 | **未实测**——仅确认合成与播放代码运行无报错 |
+| 真实手机 / 手柄 | 无设备 | **未实测** |
 
 ## 原创性与授权
 

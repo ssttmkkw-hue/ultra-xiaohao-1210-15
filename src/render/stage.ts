@@ -101,7 +101,10 @@ export class Stage {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio);
+    // cap the HDR/MSAA target at roughly 1440p worth of pixels so 4K / retina screens stay at 60 fps
+    const budget = this.quality.name === 'high' ? 3.9e6 : this.quality.name === 'medium' ? 2.4e6 : 1.6e6;
+    const cap = Math.sqrt(budget / Math.max(1, window.innerWidth * window.innerHeight));
+    const pr = Math.max(0.6, Math.min(window.devicePixelRatio || 1, this.quality.pixelRatio, cap));
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.post.setSize(w * pr, h * pr);

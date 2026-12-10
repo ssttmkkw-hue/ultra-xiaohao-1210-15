@@ -356,10 +356,22 @@ export function makeAncient(seed = 77): Tree {
     b.add(M.bark, g);
   }
   // dark hollow on the camera-facing side
-  const hollow = blob(0.75, 2, 0.8, 1.5, 0.5);
-  paint(hollow, (p, _n, out) => out.setRGB(0.05, 0.045, 0.04));
-  xform(hollow, 0.15, 1.15, 1.45);
+  // (a shallow lens that fades from near-black to bark at its edge, framed by a gnarled bark lip –
+  //  reads as a cavity from the high camera instead of a dark lump stuck on the trunk)
+  const hollow = blob(0.75, 3, 0.8, 1.5, 0.2);
+  paint(hollow, (p, _n, out) => {
+    const e = Math.hypot(p.x / 0.6, p.y / 1.125);
+    const k = lerp(0.06, 0.6, clamp((e - 0.5) / 0.5));
+    out.setRGB(k, k * 0.9, k * 0.8);
+  });
+  xform(hollow, 0.15, 1.1, 1.58);
   b.add(M.bark, hollow);
+  const lip = new THREE.TorusGeometry(0.62, 0.17, 7, 18);
+  lip.scale(0.95, 1.6, 0.9);
+  wobble(lip, 0.06, 1.4, seed + 5, 2);
+  paint(lip, (p, _n, out) => out.setScalar(0.6 + fbm3(p.x * 2, p.y * 2, p.z * 2, 2, 9) * 0.3));
+  xform(lip, 0.15, 1.1, 1.55);
+  b.add(M.bark, lip);
   // mushroom shelves
   const shroom = shelfMushroomMat();
   for (let i = 0; i < 9; i++) {

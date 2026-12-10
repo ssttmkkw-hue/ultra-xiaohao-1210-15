@@ -368,6 +368,15 @@ export function buildWorld(physics: Physics): World {
   place(R.buildArch(2.2, 2.9, 4), SPOT.grove.x + 0.2, SPOT.grove.y - 3.0, 0.1);
   place(R.buildObelisk(8), SPOT.island.x - 1.2, SPOT.island.y - 0.9, 0.5);
   place(R.buildRubble(41, 0.8), 33.4, -13.4, 0.2);
+  // valley entrance: old boundary stones hint at the ruins from the very first screen
+  place(R.buildObelisk(10), -2.7, 43.6, 0.25);
+  stampOcclusion(-2.7, 43.6, 1.1, 0.4);
+  place(R.buildColumn(1.3, true, 83), 3.7, 46.0, 0.9);
+  place(R.buildRubble(51, 0.9), -3.9, 42.3, 1.1);
+  prop(B.buildBench(), -3.3, 36.6, Math.PI / 2 - 0.15);
+  prop(B.buildBeehive(), 6.3, 38.4, 0.4);
+  prop(B.buildBeehive(), 7.5, 39.9, -0.3);
+  prop(B.buildCrate(8), 4.7, 44.7, 0.4);
 
   // flowers that only bloom once the spring is restored (scaled up from nothing by setBloom)
   const bloomMeshes: THREE.Mesh[] = [];

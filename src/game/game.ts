@@ -339,11 +339,12 @@ export class Game {
     if (this.perfT < 4) return;
     const fps = this.perfN / this.perfT;
     this.perfT = 0; this.perfN = 0;
-    if (fps < 31 && this.qualityName !== 'low') {
+    // high targets 60 fps on desktop; medium/low only step down when play drops under ~30
+    if (fps < (this.qualityName === 'high' ? 50 : 30) && this.qualityName !== 'low') {
       const next: QualityName = this.qualityName === 'high' ? 'medium' : 'low';
       this.setQuality(next);
       this.ui.markSetting('q', next);
-    } else this.autoQ = fps < 45 && this.qualityName !== 'low' ? this.autoQ : false;
+    } else this.autoQ = fps < 56 && this.qualityName !== 'low' ? this.autoQ : false;
     if (++this.perfRounds >= 3) this.autoQ = false;
   }
   private autoQ = false;
@@ -832,7 +833,7 @@ export class Game {
       } else if (r.clang) { this.cam.shake(0.18); this.stopT = Math.max(this.stopT, 0.04); p.vel.set(-fw.x * 4, 0, -fw.z * 4); }
       else if (broke) this.cam.shake(0.1);
     }
-    this.trail.update(dt, p.hero.swordBase.getWorldPosition(_a), p.hero.swordTip.getWorldPosition(_b), p.swordActive);
+    this.trail.update(dt, p.hero.swordBase.getWorldPosition(_a), p.hero.swordTip.getWorldPosition(_b), p.swordActive, p.pos);
     if (p.wade > 0.05 && p.speed > 0.6 && (this.rippleT -= dt) <= 0) { this.rippleT = 0.22; addRipple(p.pos.x, p.pos.z, 0.6); }
 
     // world + actors
@@ -898,8 +899,8 @@ export class Game {
     const give = +(P.get('runes') || 0);
     for (let i = 0; i < give; i++) f.runes[i] = true;
     if (give) f.metElder = true;
-    if (P.get('gate')) { f.gateOpen = true; this.world.gate.setOpen(1); this.world.gate.door.enabled = false; [0, 1].forEach((i) => this.world.gate.setRuneLit(i, 1)); }
-    if (P.get('restore')) { this.applyMood(1); f.restored = true; this.world.spring.setAwake(1); this.world.statue.setAwake(1); this.world.lanterns.forEach((l) => l.setLit(true)); [0, 1, 2].forEach((i) => this.world.spring.setSocketLit(i, 1)); }
+    if (P.get('gate') || P.get('restore')) { f.gateOpen = true; this.world.gate.setOpen(1); this.world.gate.door.enabled = false; [0, 1].forEach((i) => this.world.gate.setRuneLit(i, 1)); }
+    if (P.get('restore')) { f.guardianAwake = f.guardianDead = f.gateOpen = true; f.runes.fill(true); f.metElder = true; this.guardian.gone = true; this.guardian.cr.group.visible = false; this.applyMood(1); f.restored = true; this.world.spring.setAwake(1); this.world.statue.setAwake(1); this.world.lanterns.forEach((l) => l.setLit(true)); [0, 1, 2].forEach((i) => this.world.spring.setSocketLit(i, 1)); }
     if (P.get('lit')) { this.world.lanterns.forEach((l) => l.setLit(true)); this.world.braziers.forEach((b) => b.setLit(1)); }
     this.script = (P.get('act') || '').split(',').filter(Boolean).map((x) => [x.split('@')[0], +(x.split('@')[1] || 0)] as [string, number]);
     const mv = P.get('move')?.split(',').map(Number);

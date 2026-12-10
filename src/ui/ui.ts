@@ -26,7 +26,8 @@ const CSS = /* css */ `
 .prompt { position: absolute; left: 50%; bottom: 17%; transform: translate(-50%, 8px); opacity: 0; transition: opacity .18s, transform .18s; display: flex; align-items: center; gap: 10px; font-size: 16px; letter-spacing: .14em; text-shadow: 0 1px 4px rgba(0,0,0,.8); white-space: nowrap; }
 .prompt.on { opacity: 1; transform: translate(-50%, 0); }
 .keycap { min-width: 26px; height: 26px; padding: 0 7px; border: 1.5px solid rgba(244,236,216,.9); border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font: 600 13px/1 Georgia, serif; letter-spacing: 0; background: rgba(20,26,20,.45); box-shadow: 0 2px 0 rgba(0,0,0,.35); }
-.area { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 1.4s ease; text-shadow: 0 2px 12px rgba(0,0,0,.55); }
+.area { position: absolute; left: 50%; top: 13%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 1.4s ease; text-shadow: 0 2px 12px rgba(0,0,0,.6); padding: 22px 80px;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(8,14,10,.4), rgba(8,14,10,0) 100%); white-space: nowrap; }
 .area.on { opacity: 1; }
 .area h2 { margin: 0; font-weight: 500; font-size: clamp(30px, 4.6vw, 54px); letter-spacing: .42em; padding-left: .42em; }
 .area .rule { height: 1px; margin: 12px auto 9px; width: 0; background: linear-gradient(90deg, transparent, #e9c66b, transparent); transition: width 1.6s ease .2s; }
@@ -41,7 +42,9 @@ const CSS = /* css */ `
 .dialog .more { position: absolute; right: 22px; bottom: 10px; font-size: 12px; color: #e9c66b; opacity: 0; animation: bob 1s ease-in-out infinite; }
 .dialog.wait .more { opacity: 1; }
 @keyframes bob { 50% { transform: translateY(4px); } }
-.item { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -30%); text-align: center; opacity: 0; transition: opacity .5s, transform .6s cubic-bezier(.2,1.2,.4,1); text-shadow: 0 2px 10px rgba(0,0,0,.7); width: 90vw; }
+.item { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -30%); text-align: center; opacity: 0; transition: opacity .5s, transform .6s cubic-bezier(.2,1.2,.4,1); text-shadow: 0 2px 10px rgba(0,0,0,.7); width: 100vw; padding: 20px 0 22px;
+  background: linear-gradient(90deg, rgba(8,14,10,0) 8%, rgba(8,14,10,.58) 30%, rgba(8,14,10,.58) 70%, rgba(8,14,10,0) 92%);
+  border-image: linear-gradient(90deg, transparent 18%, rgba(233,198,107,.55) 40%, rgba(233,198,107,.55) 60%, transparent 82%) 1; border-width: 1px 0; border-style: solid; }
 .item.on { opacity: 1; transform: translate(-50%, -8%); }
 .item small { display: block; font-size: 13px; letter-spacing: .5em; color: #e9c66b; margin-bottom: 8px; }
 .item b { display: block; font-weight: 500; font-size: clamp(26px, 3.6vw, 40px); letter-spacing: .3em; }

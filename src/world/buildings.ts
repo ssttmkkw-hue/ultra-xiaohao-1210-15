@@ -1037,7 +1037,7 @@ export function buildMarketStall(): Built {
   }
   k.plank(w + 0.2, 0.05, 0.05, M4(0, 2.33, -d / 2), woodT(PAL.beam, 1.2));
   k.plank(w + 0.2, 0.05, 0.05, M4(0, 1.92, d / 2 + 0.35), woodT(PAL.beam, 1.2));
-  awning(k, w + 0.5, d + 0.55, 0.42, M4(0, 2.38, -d / 2 - 0.1), clothT(0xeee2c4), clothT(0x4f8f8a), 8);
+  awning(k, w + 0.5, d + 0.55, 0.42, M4(0, 2.38, -d / 2 - 0.1), clothT(0xeee2c4), clothT(0x4c7d74), 8);
   for (let i = 0; i < 4; i++) k.plank(w, 0.05, d / 4 - 0.012, M4(0, 0.86, -d / 2 + (d / 4) * (i + 0.5)), tw);
   for (let i = 0; i < 3; i++) k.plank(w, 0.24, 0.035, M4(0, 0.14 + i * 0.26, d / 2 - 0.02), tw.clone().multiplyScalar(0.85));
   // produce

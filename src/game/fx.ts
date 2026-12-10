@@ -164,49 +164,83 @@ void main() { float a = texture2D(tMap, vUv).a; gl_FragColor = vec4(vCol.rgb * a
   }
 }
 
-/** Ribbon that follows the sword tip for a few frames → readable slash arcs. */
+/**
+ * Ribbon that follows the blade for a few frames → readable slash arcs.
+ * Samples are interpolated in polar space around the swinger, so the crescent stays round and smooth
+ * at any frame rate (a 0.1 s slash is only a handful of frames).
+ */
 export class SwordTrail {
   mesh: THREE.Mesh;
-  private N = 18;
+  private N = 72;
   private pts: Array<{ a: THREE.Vector3; b: THREE.Vector3; t: number }> = [];
   private pos: Float32Array;
   private alpha: Float32Array;
+  private wasActive = false;
   constructor() {
     const g = new THREE.BufferGeometry();
-    this.pos = new Float32Array(this.N * 2 * 3);
-    this.alpha = new Float32Array(this.N * 2);
+    this.pos = new Float32Array(this.N * 3 * 3);
+    this.alpha = new Float32Array(this.N * 3);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    // three rows per sample: inner edge (transparent), blade body, bright outer rim
     const idx: number[] = [];
-    for (let i = 0; i < this.N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    for (let i = 0; i < this.N - 1; i++) {
+      const a = i * 3;
+      idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4);
+    }
     g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: { uColor: { value: new THREE.Color(1.0, 0.96, 0.8) } },
+      uniforms: { uColor: { value: new THREE.Color(1.0, 0.95, 0.78) } },
       vertexShader: `attribute float alpha; varying float vA; void main(){ vA = alpha; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uColor; varying float vA; void main(){ gl_FragColor = vec4(uColor * vA * vA * 1.4, 1.0); }`,
+      fragmentShader: `uniform vec3 uColor; varying float vA; void main(){ gl_FragColor = vec4(uColor * vA * vA * 2.1, 1.0); }`,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 11;
   }
-  /** Feed blade base/tip each frame while swinging; call with active=false otherwise. */
-  update(dt: number, base: THREE.Vector3, tip: THREE.Vector3, active: boolean) {
-    for (const p of this.pts) p.t -= dt * 5.5;
+  private polar(out: THREE.Vector3, p0: THREE.Vector3, p1: THREE.Vector3, c: THREE.Vector3, k: number) {
+    const a0 = Math.atan2(p0.x - c.x, p0.z - c.z), a1 = Math.atan2(p1.x - c.x, p1.z - c.z);
+    let d = a1 - a0;
+    if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
+    const r0 = Math.hypot(p0.x - c.x, p0.z - c.z), r1 = Math.hypot(p1.x - c.x, p1.z - c.z);
+    const a = a0 + d * k, r = r0 + (r1 - r0) * k;
+    return out.set(c.x + Math.sin(a) * r, p0.y + (p1.y - p0.y) * k, c.z + Math.cos(a) * r);
+  }
+  /** Feed blade base/tip each frame while swinging (centre = swinger position); call with active=false otherwise. */
+  update(dt: number, base: THREE.Vector3, tip: THREE.Vector3, active: boolean, center: THREE.Vector3) {
+    const FADE = 4.6;
+    for (const p of this.pts) p.t -= dt * FADE;
     while (this.pts.length && this.pts[0].t <= 0) this.pts.shift();
     if (active) {
+      const last = this.wasActive ? this.pts[this.pts.length - 1] : undefined;
+      if (last) {
+        const a0 = Math.atan2(last.b.x - center.x, last.b.z - center.z), a1 = Math.atan2(tip.x - center.x, tip.z - center.z);
+        let d = Math.abs(a1 - a0);
+        if (d > Math.PI) d = Math.PI * 2 - d;
+        const sub = Math.min(14, Math.ceil(d / 0.1));
+        for (let k = 1; k < sub; k++) {
+          const f = k / sub;
+          this.pts.push({ a: this.polar(new THREE.Vector3(), last.a, base, center, f), b: this.polar(new THREE.Vector3(), last.b, tip, center, f), t: last.t + (1 - last.t) * f });
+        }
+      }
       this.pts.push({ a: base.clone(), b: tip.clone(), t: 1 });
-      if (this.pts.length > this.N) this.pts.shift();
+      while (this.pts.length > this.N) this.pts.shift();
     }
+    this.wasActive = active;
     const n = this.pts.length;
     for (let i = 0; i < this.N; i++) {
       const p = this.pts[Math.min(i, n - 1)];
-      const o = i * 6;
-      if (!p) { this.pos.fill(0, o, o + 6); this.alpha[i * 2] = this.alpha[i * 2 + 1] = 0; continue; }
-      // inner edge sits part-way along the blade so the arc is a crescent
-      this.pos[o] = p.a.x + (p.b.x - p.a.x) * 0.45; this.pos[o + 1] = p.a.y + (p.b.y - p.a.y) * 0.45; this.pos[o + 2] = p.a.z + (p.b.z - p.a.z) * 0.45;
-      this.pos[o + 3] = p.b.x; this.pos[o + 4] = p.b.y; this.pos[o + 5] = p.b.z;
-      const a = i < n ? Math.max(0, p.t) : 0;
-      this.alpha[i * 2] = 0; this.alpha[i * 2 + 1] = a;
+      const o = i * 9;
+      if (!p) { this.pos.fill(0, o, o + 9); this.alpha.fill(0, i * 3, i * 3 + 3); continue; }
+      // inner edge part-way along the blade, rim pushed a little past the tip so the crescent reads from above
+      const dx = p.b.x - p.a.x, dy = p.b.y - p.a.y, dz = p.b.z - p.a.z;
+      this.pos[o] = p.a.x + dx * 0.15; this.pos[o + 1] = p.a.y + dy * 0.15; this.pos[o + 2] = p.a.z + dz * 0.15;
+      this.pos[o + 3] = p.a.x + dx * 0.92; this.pos[o + 4] = p.a.y + dy * 0.92; this.pos[o + 5] = p.a.z + dz * 0.92;
+      this.pos[o + 6] = p.a.x + dx * 1.14; this.pos[o + 7] = p.a.y + dy * 1.14; this.pos[o + 8] = p.a.z + dz * 1.14;
+      // head of the arc is soft too (ease in over the newest samples) so it doesn't end in a hard edge
+      const head = i < n ? Math.min(1, (n - 1 - i) / 3 + 0.35) : 0;
+      const a = i < n ? Math.max(0, p.t) * head : 0;
+      this.alpha[i * 3] = 0; this.alpha[i * 3 + 1] = a * 0.8; this.alpha[i * 3 + 2] = a * 0.35;
     }
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.attributes.alpha.needsUpdate = true;

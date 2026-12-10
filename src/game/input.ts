@@ -20,7 +20,7 @@ export class Input {
   private touchMove = { x: 0, y: 0, active: false };
   private padPrev: boolean[] = [];
   anyKey = false;
-  usingTouch = false;
+  usingTouch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   usingPad = false;
 
   constructor() {

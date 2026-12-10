@@ -13,8 +13,8 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/three": "latest",
-    "typescript": "latest",
-    "vite": "latest"
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   }
 }

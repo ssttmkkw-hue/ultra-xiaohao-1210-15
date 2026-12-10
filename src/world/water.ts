@@ -119,9 +119,17 @@ vec3 gWN = vec3(0.0, 1.0, 0.0); float gFoam = 0.0;`,
   float shore = smoothstep(0.13 + fn * 0.1 + lap, 0.02 + lap, depth) * (0.55 + fn2 * 0.45);
   // streaks stretched along the current
   vec2 fd = fs > 1e-3 ? flow / fs : vec2(0.0, 1.0);
-  vec2 fuv = vec2(dot(xz, vec2(-fd.y, fd.x)) * 0.55, dot(xz, fd) * 0.07 - uTime * 0.16 * (0.5 + fs));
-  float sA = texture2D(uNoiseTex, fuv).r * 0.6 + texture2D(uNoiseTex, fuv * vec2(2.3, 1.7) + 0.31).g * 0.4;
-  float streak = smoothstep(0.6, 0.74, sA) * smoothstep(0.3, 1.2, fs) * 0.5;
+  // (flow-advected noise, blurred along the current: no dependence on absolute position, so the
+  //  streaks never shear into zig-zags where the flow direction turns)
+  vec2 sU0 = xz * 0.4 - flow * ph0 * 2.0, sU1 = xz * 0.4 - flow * ph1 * 2.0 + 0.37;
+  float s0 = 0.0, s1 = 0.0;
+  for (int k = -2; k <= 2; k++) {
+    vec2 o = fd * float(k) * 0.045;
+    s0 += texture2D(uNoiseTex, sU0 + o).r;
+    s1 += texture2D(uNoiseTex, sU1 + o).r;
+  }
+  float sA = mix(s0, s1, abs(ph0 * 2.0 - 1.0)) * 0.2;
+  float streak = smoothstep(0.57, 0.68, sA) * smoothstep(0.3, 1.2, fs) * 0.5;
   gFoam = clamp(shore + streak + ring * 0.7, 0.0, 1.0);
 
   diffuseColor.rgb = mix(wc, vec3(0.93, 0.97, 0.98), gFoam);
