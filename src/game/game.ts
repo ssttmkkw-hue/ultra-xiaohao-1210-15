@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Stage, QUALITY, QualityName } from '../render/stage';
 import { textures } from '../art/textures';
 import { mats, G } from '../art/materials';
-import { SPOT, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, WATER } from '../world/layout';
+import { PAL } from '../art/style';
+import { SPOT, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, wearSites, WATER } from '../world/layout';
 import { buildTerrain } from '../world/terrain';
 import { Grass } from '../world/grass';
 import { buildNature } from '../world/nature';
@@ -22,6 +23,8 @@ import { UI, DialogLine } from '../ui/ui';
 import type { VillagerKind } from './character';
 import { AudioSystem, MusicMood, Sfx } from '../audio/audio';
 import { clamp, lerp, smoothstep } from '../core/noise';
+import { Extras, ExtrasSave } from './extras';
+import { TIME_NAMES } from './content';
 
 const RUNE_NAMES = ['林之符', '水之符', '石之符'];
 const RUNE_DESC = ['古树守护的翠绿符文，带着新叶的气息。', '沉睡在湖心小岛的湛蓝符文，冰凉如晨露。', '遗迹机关守护的琥珀符文，沉稳而温热。'];
@@ -30,6 +33,12 @@ const AREA: Record<Zone, [string, string] | null> = {
   ruins: ['心泉遗迹', 'Heartspring Ruins'], meadow: ['花甸', 'Blossom Meadow'], stream: null,
 };
 const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', lake: 'lake', ruins: 'ruins', meadow: 'village', stream: 'village' };
+
+const SAVE_KEY = 'mossbrook.save';
+interface SaveData {
+  v: 1; at: number; f: Game['f']; hp: number; max: number; dew: number; pos: [number, number];
+  chests: string[]; lanterns: number[]; cells: Array<[number, number]>; x: ExtrasSave;
+}
 
 interface Interact { d: number; label: string; run: () => void | Promise<void> }
 
@@ -53,6 +62,7 @@ export class Game {
   enemies!: Enemies;
   critters!: Critters;
   guardian!: Guardian;
+  extras!: Extras;
   npcs: Record<string, Npc> = {};
   chests: Chest[] = [];
   runeStones: RuneStone[] = [];
@@ -74,7 +84,7 @@ export class Game {
   private checkpoint = new THREE.Vector3(SPOT.start.x, 0, SPOT.start.y);
   private checkT = 0;
   private rippleT = 0;
-  private busy = false; // a cinematic / dialogue owns the hero
+  busy = false; // a cinematic / dialogue owns the hero
   private dying = false;
   private groveGuard: Foe[] = [];
   private bossShown = false;
@@ -118,6 +128,7 @@ export class Game {
     const nature = buildNature();
     stage.scene.add(nature.group);
     this.physics.addStatics(nature.colliders);
+    wearSites();
     ui.setLoading(0.62);
     await nextFrame();
     stage.scene.add(buildTerrain());
@@ -181,6 +192,7 @@ export class Game {
     this.enemies = new Enemies(this.ctx);
     this.critters = new Critters(this.ctx);
     this.populate();
+    this.extras = new Extras(this);
     // closed-gate rule: the plateau is unreachable except by the ramp corridor up to the gate
     this.rampPts = pathSamples('deep').filter((s) => s[1] < -18 && s[1] > SPOT.ruinGate.y - 0.4).map((s) => [s[0], s[1]]);
     this.physics.blockers.push((x, z) => {
@@ -193,7 +205,10 @@ export class Game {
     ui.onQuality = (q) => this.setQuality(q, true);
     ui.onVolume = (v) => { this.audio.setVolume(v); localStorage.setItem('mossbrook.v', String(v)); };
     ui.onBlip = () => this.audio.talkBlip(0.9 + Math.random() * 0.25);
-    ui.onPause = (p) => { this.audio.play('uiOpen'); this.audio.duck(p ? 0.6 : 0, 0.3); };
+    ui.onPause = (p) => { this.audio.play('uiOpen'); this.audio.duck(p ? 0.6 : 0, 0.3); if (p) this.save(); };
+    ui.onJournal = () => this.toggleJournal();
+    ui.onTitle = () => this.titleConfirm();
+    window.addEventListener('pagehide', () => this.save());
     ui.markSetting('q', this.qualityName);
     const vol = +(localStorage.getItem('mossbrook.v') ?? '0.7');
     ui.markSetting('v', String(vol));
@@ -229,9 +244,11 @@ export class Game {
     npc('fisher', 'fisher', '渔翁 · 老蓑', s.fisher, 0.93);
     npc('herbalist', 'herbalist', '药师 · 苓', new THREE.Vector3(-5.0, heightAt(-5.0, 13.1), 13.1), 0.5);
     for (const n of Object.values(this.npcs)) { n.pos.y = this.physics.groundY(n.pos.x, n.pos.z); n.home.y = n.pos.y; }
+    this.npcs.child.avoid = [this.npcs.herbalist.pos, this.npcs.elder.pos, this.npcs.smith.pos];
 
     // chests
-    this.chests.push(new Chest(this.ctx, s.islandChest, -0.5, 'island'), new Chest(this.ctx, s.groveChest, 0.2, 'grove'), new Chest(this.ctx, s.fallsChest, -0.7, 'falls'));
+    this.chests.push(new Chest(this.ctx, s.islandChest, -0.5, 'island'), new Chest(this.ctx, s.groveChest, 0.2, 'grove'), new Chest(this.ctx, s.fallsChest, -0.7, 'falls'),
+      new Chest(this.ctx, s.campChest, -0.45, 'camp'), new Chest(this.ctx, s.ringChest, 0.1, 'ring'));
     // rune stones: forest (appears once the guards fall), water (in the island chest), stone (puzzle)
     const ped = W.pedestals;
     this.runeStones = [new RuneStone(this.ctx, 0, ped.forest.socket, false), new RuneStone(this.ctx, 1, s.islandChest.clone().setY(s.islandChest.y + 0.5), false), new RuneStone(this.ctx, 2, ped.stone.socket, false)];
@@ -274,7 +291,7 @@ export class Game {
   tween(sec: number, fn: (k: number) => void): Promise<void> {
     return new Promise((resolve) => this.timers.push({ t: 0, dur: Math.max(0.001, sec), fn, resolve }));
   }
-  private sfx(name: Sfx, pos?: THREE.Vector3 | null, volume = 1, pitch = 1) {
+  sfx(name: Sfx, pos?: THREE.Vector3 | null, volume = 1, pitch = 1) {
     if (!pos) { this.audio.play(name, { volume, pitch }); return; }
     const f = this.cam.focus;
     const dx = pos.x - f.x, d = Math.hypot(dx, pos.z - f.z);
@@ -296,6 +313,7 @@ export class Game {
   }
   private collect(k: PickupKind) {
     const p = this.player;
+    if (k === 'ore') { this.extras.collectOre(); return; }
     if (k === 'dew') { p.dew++; this.audio.play('pickup', { pitch: 0.95 + Math.random() * 0.15 }); }
     else { p.health = Math.min(p.maxHealth, p.health + 1); this.audio.play('heart'); }
     this.syncHud();
@@ -312,15 +330,16 @@ export class Game {
     if (p.health <= 0) void this.death();
     return true;
   }
-  private syncHud() {
+  syncHud() {
     const p = this.player;
     this.ui.setHealth(p.health, p.maxHealth);
     this.ui.setRunes(this.f.runes);
     this.ui.setDew(p.dew);
   }
-  private objective() {
+  private objective() { this.ui.objective(this.objectiveText()); }
+  private objectiveText(): string {
     const f = this.f, n = f.runes.filter(Boolean).length;
-    let t: string | null;
+    let t: string;
     if (f.restored) t = '山谷苏醒了 —— 随意漫步吧';
     else if (!f.metElder) t = '去村中广场，找长老谈谈';
     else if (f.guardianDead) t = '将三枚符文嵌入心泉';
@@ -329,7 +348,7 @@ export class Game {
     else if (f.gateOpen) t = `遗迹深处还藏着一枚符文（${n}/3）`;
     else if (f.runes[0] && f.runes[1]) t = '带着符文前往北方的遗迹古门';
     else t = `寻回散落的自然符文（${n}/3）`;
-    this.ui.objective(t);
+    return t;
   }
   /** if nobody chose a quality, step down automatically when the first seconds of play run slowly */
   private autoQuality(realDt: number) {
@@ -358,18 +377,37 @@ export class Game {
     this.grass.setDensity(QUALITY[q].grass);
   }
   /** grade + light mood from the restore amount */
+  nightAmount = 0;
+  private dusk = 0;
+  setSky(dusk: number, night: number) {
+    this.dusk = dusk;
+    this.nightAmount = night;
+    this.applyMood(this.restore);
+  }
   private applyMood(r: number) {
     this.restore = r;
     G.uRestore.value = r;
     this.world.setBloom(r);
-    const post = this.stage.post.params;
-    post.warmth = lerp(0.42, 0.82, r);
-    post.saturation = lerp(1.0, 1.12, r);
-    post.bloom = lerp(0.15, 0.24, r);
-    post.haze = lerp(0.24, 0.3, r);
-    this.stage.sun.color.setRGB(1, lerp(0.955, 0.9, r), lerp(0.88, 0.74, r));
-    this.stage.sun.intensity = lerp(2.85, 3.15, r);
-    (this.shafts.material as THREE.ShaderMaterial).uniforms.uStrength.value = lerp(1, 1.7, r);
+    const st = this.stage, post = st.post.params, d = this.dusk, n = this.nightAmount;
+    // each value is laid out as day (dormant → restored), dusk, night
+    const mix = (day: number, dusk: number, night: number) => lerp(lerp(day, dusk, d), night, n);
+    post.warmth = mix(lerp(0.42, 0.82, r), 1.2, -0.6);
+    post.saturation = mix(lerp(1.0, 1.12, r), 1.06, 0.86);
+    post.bloom = mix(lerp(0.15, 0.24, r), 0.24, 0.34);
+    post.haze = mix(lerp(0.24, 0.3, r), 0.34, 0.42);
+    post.cloud = mix(0.5, 0.35, 0.25);
+    post.vignette = mix(0.3, 0.36, 0.42);
+    st.post.hazeColor.setRGB(mix(0.75, 1.0, 0.13), mix(0.82, 0.68, 0.22), mix(0.9, 0.55, 0.42));
+    st.sun.color.setRGB(mix(1, 1, 0.55), mix(lerp(0.955, 0.9, r), 0.66, 0.7), mix(lerp(0.88, 0.74, r), 0.4, 1));
+    st.sun.intensity = mix(lerp(2.85, 3.15, r), 2.9, 1.7);
+    st.hemi.color.set(PAL.skyFill).lerp(_c.setRGB(0.72, 0.56, 0.78), d).lerp(_c.setRGB(0.42, 0.55, 1.0), n);
+    st.hemi.intensity = mix(1.5, 1.35, 1.55);
+    st.scene.environmentIntensity = mix(0.7, 0.5, 0.27);
+    (st.scene.background as THREE.Color).setRGB(mix(0.018, 0.05, 0.004), mix(0.037, 0.03, 0.008), mix(0.027, 0.03, 0.02));
+    G.uNight.value = n;
+    G.uDayTint.value.setRGB(mix(1, 1.0, 0.24), mix(1, 0.8, 0.32), mix(1, 0.66, 0.5));
+    this.world.setNight(Math.max(n, d * 0.35));
+    (this.shafts.material as THREE.ShaderMaterial).uniforms.uStrength.value = mix(lerp(1, 1.7, r), 1.9, 0.8);
     this.water.traverse((o) => {
       const u = ((o as THREE.Mesh).material as THREE.Material | undefined)?.userData?.u;
       if (u?.uGlow) u.uGlow.value = r * 0.35;
@@ -379,12 +417,112 @@ export class Game {
   // ================================================================ title / start
   private showTitle() {
     this.mode = 'title';
-    this.ui.showTitle(true);
+    const d = this.readSave();
+    this.saved = d;
+    const runes = d ? d.f.runes.filter(Boolean).length : 0;
+    this.ui.showTitle(true, d ? `${d.f.restored ? '山谷已苏醒' : d.f.gateOpen ? '遗迹古门已开' : `符文 ${runes}/3`} · ${TIME_NAMES[d.x.tod]?.[0] ?? '白昼'}` : null);
+    this.ui.setTitleChoice(0);
     this.cam.cut({ target: new THREE.Vector3(1.5, 0.3, 19), distance: 44, ease: 4 });
     void this.ui.fade(0, 1.6);
     this.audio.setMusic('title');
     this.input.anyKey = false;
   }
+  private saved: SaveData | null = null;
+  private wipeAsked = false;
+  private titleStick = 0;
+  /** a click / key on the title: continue, or start over (asked twice, because it replaces the old journey) */
+  private titleConfirm() {
+    if (this.mode !== 'title') return;
+    if (this.saved && this.ui.titleChoice === 1) {
+      if (!this.wipeAsked) { this.wipeAsked = true; this.ui.setTitleChoice(1); this.ui.titleWarn('再按一次，旧的旅程会被覆盖'); this.audio.play('uiMove'); return; }
+      this.saved = null;
+      try { localStorage.removeItem(SAVE_KEY); } catch { /* storage unavailable */ }
+    }
+    void this.startPlay();
+  }
+  private toggleJournal() {
+    const ui = this.ui;
+    if (this.mode !== 'play') return;
+    if (!ui.journalOpen && this.busy) return;
+    if (ui.paused) ui.setPaused(false);
+    this.audio.play('pageTurn');
+    if (ui.journalOpen) ui.journal(false);
+    else { ui.prompt(null); ui.journal(true, this.extras.journal(this.objectiveText())); }
+  }
+
+  // ================================================================ save & load
+  /** saving is off for debug / screenshot runs so they never touch a real journey */
+  private get canSave() { return !(this.params.get('auto') || this.params.get('view')); }
+  private readSave(): SaveData | null {
+    if (!this.canSave) return null;
+    try {
+      const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null') as SaveData | null;
+      return d && d.v === 1 && d.f && Array.isArray(d.f.runes) && Array.isArray(d.pos) && d.x ? d : null;
+    } catch { return null; }
+  }
+  snapshot(): SaveData {
+    const p = this.player, c = this.checkpoint;
+    return {
+      v: 1, at: Date.now(), f: { ...this.f, runes: [...this.f.runes] }, hp: Math.max(1, p.health), max: p.maxHealth, dew: p.dew, pos: [c.x, c.z],
+      chests: this.chests.filter((x) => x.opened).map((x) => x.id), lanterns: this.world.lanterns.map((l, i) => (l.lit ? i : -1)).filter((i) => i >= 0),
+      cells: this.blocks.blocks.map((b) => [b.cell[0], b.cell[1]]), x: JSON.parse(JSON.stringify(this.extras.s)),
+    };
+  }
+  save() {
+    if (this.mode !== 'play' || !this.canSave || this.busy || this.dying || !this.f.intro) return;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.snapshot())); } catch { /* private mode: play on without saving */ }
+    this.saveT = 20;
+  }
+  private saveT = 20;
+  /** rebuild the world state a saved journey left behind (called on a freshly booted world) */
+  loadSave(d: SaveData) {
+    const { f, world: W, player: p, enemies: E } = this;
+    Object.assign(f, d.f, { runes: [!!d.f.runes[0], !!d.f.runes[1], !!d.f.runes[2]] });
+    p.maxHealth = clamp(Math.round(+d.max) || 3, 3, 12);
+    p.health = clamp(Math.round(+d.hp) || 1, 1, p.maxHealth);
+    p.dew = Math.max(0, Math.round(+d.dew) || 0);
+    for (const c of this.chests) if (d.chests?.includes(c.id)) c.openNow();
+    for (const i of d.lanterns ?? []) W.lanterns[i]?.setLit(true);
+    this.runeStones.forEach((s, i) => { s.taken = f.runes[i] || f.restored; });
+    if (f.forestShown) {
+      for (const g of this.groveGuard) E.banish(g);
+      W.pedestals.forest.setLit(f.restored ? 1 : f.runes[0] ? 0.25 : 1);
+      if (!this.runeStones[0].taken) this.runeStones[0].show();
+    }
+    if (f.gateOpen) {
+      W.gate.setOpen(1);
+      W.gate.door.enabled = false;
+      W.gate.setRuneLit(0, 1);
+      W.gate.setRuneLit(1, 1);
+    }
+    if (d.cells) this.blocks.restoreCells(d.cells, f.puzzleSolved);
+    if (f.puzzleSolved) {
+      W.pedestals.stone.setLit(f.restored ? 1 : f.runes[2] ? 0.25 : 1);
+      if (!this.runeStones[2].taken) this.runeStones[2].show();
+    }
+    if (f.guardianDead) { E.banish(this.guardian); W.braziers.forEach((b) => b.setLit(1)); }
+    else f.guardianAwake = false; // the fight starts over
+    if (f.restored) {
+      W.spring.setAwake(1);
+      for (const i of [0, 1, 2]) W.spring.setSocketLit(i, 1);
+      W.statue.setAwake(1);
+      W.gate.setRuneLit(2, 1);
+      this.restore = 1;
+    }
+    this.extras.load(d.x);
+    let [x, z] = d.pos;
+    if (!isFinite(x) || !isFinite(z) || !this.physics.walkable(x, z) || this.physics.blocked(x, z, 0.3)) { x = SPOT.start.x; z = SPOT.start.y; }
+    p.teleport(x, z, 0);
+    this.checkpoint.copy(p.pos);
+    this.syncHud();
+  }
+  private zoneMusic(z: Zone): MusicMood {
+    if (this.nightAmount > 0.5 && z !== 'ruins') return 'night';
+    return this.f.restored ? 'restored' : MUSIC[z];
+  }
+  refreshMusic() { this.setMusic(this.zoneMusic(this.zone)); }
+  hitStop(s: number) { this.stopT = Math.max(this.stopT, s); }
+
   private playT0 = 0;
   private debugShot: Parameters<CameraRig['setShot']>[0] = null;
   private async startPlay(skip = false) {
@@ -394,11 +532,13 @@ export class Game {
     void this.audio.resume();
     this.audio.play('uiConfirm');
     if (!skip) { ui.showTitle(false); await ui.fade(1, 0.9); }
+    const resumed = !skip && !!this.saved;
+    if (resumed) this.loadSave(this.saved!);
     this.playT0 = this.time;
     if (this.debugShot) this.cam.cut(this.debugShot);
-    else { this.cam.setShot(null); this.cam.snap(this.player.pos, 'village'); }
+    else { this.cam.setShot(null); this.cam.snap(this.player.pos, zoneAt(this.player.pos.x, this.player.pos.z)); }
     this.zone = zoneAt(this.player.pos.x, this.player.pos.z);
-    this.setMusic(MUSIC[this.zone]);
+    this.refreshMusic();
     ui.showHud(!this.debugShot);
     this.objective();
     // ?pre=N : fast-forward N seconds of simulation before the first rendered frame (automated screenshots)
@@ -424,10 +564,10 @@ export class Game {
   }
 
   // ================================================================ interactions
-  private say(who: string | undefined, ...texts: string[]): DialogLine[] {
+  say(who: string | undefined, ...texts: string[]): DialogLine[] {
     return texts.map((text) => ({ who, text }));
   }
-  private async talk(lines: DialogLine[], npc?: Npc) {
+  async talk(lines: DialogLine[], npc?: Npc) {
     this.busy = true;
     this.player.locked = true;
     if (npc) { npc.talking = true; this.player.face(npc.pos.x, npc.pos.z); this.audio.play('talk'); }
@@ -439,7 +579,7 @@ export class Game {
     this.busy = false;
   }
 
-  private npcLines(key: string): DialogLine[] {
+  npcLines(key: string): DialogLine[] {
     const f = this.f, n = f.runes.filter(Boolean).length, who = this.npcs[key].name, S = (...t: string[]) => this.say(who, ...t);
     switch (key) {
       case 'elder':
@@ -481,11 +621,14 @@ export class Game {
     if (!f.gateOpen) offer(W.gate.pos, 3.4, '查看古门', () => this.inspectGate());
     offer(W.spring.pos, 4.6, f.guardianDead && !f.restored ? '嵌入符文' : '查看心泉', () => this.inspectSpring());
     offer(W.statue.pos, 2.9, '聆听', () => this.talk(this.say('听风石像', f.restored ? '石像掌中的水盏重新盛满了清水。它似乎在微笑。' : '石像低垂着头，掌中的水盏早已干涸。', ...(f.restored ? [] : ['风从它身后的坡道吹下来，带着一点古老石头的味道。']))));
+    this.extras.offers(offer);
     offer(W.spots.well, 1.7, '饮水', () => this.drinkWell());
     return best;
   }
   private async talkNpc(key: string) {
     const npc = this.npcs[key], f = this.f;
+    this.busy = true;
+    if (await this.extras.talk(key)) return;
     const lines = this.npcLines(key);
     await this.talk(lines, npc);
     if (key === 'elder' && !f.metElder) { f.metElder = true; this.audio.play('secret'); this.objective(); }
@@ -495,7 +638,7 @@ export class Game {
       await this.itemGet('蜂蜜面包', '生命上限 +1', () => { this.player.maxHealth++; this.player.health = this.player.maxHealth; });
     }
   }
-  private async itemGet(title: string, desc: string, apply: () => void, stone?: RuneStone) {
+  async itemGet(title: string, desc: string, apply: () => void, stone?: RuneStone, art = '') {
     const p = this.player;
     this.busy = true;
     p.locked = true;
@@ -508,11 +651,12 @@ export class Game {
     if (stone) stone.base.set(p.pos.x, p.pos.y + 1.25, p.pos.z);
     apply();
     this.syncHud();
-    await this.ui.itemGet(title, desc, 2.9);
+    await this.ui.itemGet(title, desc, 2.9, art);
     this.cam.setZoomBias(0);
     p.locked = false;
     this.busy = false;
     this.objective();
+    this.save();
   }
   private async lightLantern(l: World['lanterns'][number]) {
     this.player.face(l.pos.x, l.pos.z);
@@ -555,7 +699,17 @@ export class Game {
     p.locked = false;
     if (c.id === 'island') await this.takeRune(1);
     else if (c.id === 'grove') await this.itemGet('心叶', '生命上限 +1', () => { p.maxHealth++; p.health = p.maxHealth; });
-    else { this.ctx.drop('dew', c.pos.x, c.pos.y + 0.9, c.pos.z, 9); this.audio.play('coin'); }
+    else {
+      this.ctx.drop('dew', c.pos.x, c.pos.y + 0.9, c.pos.z, c.id === 'ring' ? 5 : 9);
+      this.audio.play('coin');
+      if (c.id === 'ring') {
+        await this.wait(0.7);
+        await this.talk(this.say('旅人的笔记', '「我一共找到了八处能发出声音的石头，都画在后面几页了。」', '「可惜我的手杖敲不响它们。也许得用更硬的东西。」'));
+        this.extras.s.hints = true;
+        this.ui.toast('手记里添上了回音石的线索');
+      }
+      this.save();
+    }
   }
   private async takeRune(i: number) {
     const stone = this.runeStones[i];
@@ -602,6 +756,7 @@ export class Game {
     p.locked = false;
     this.busy = false;
     this.objective();
+    this.save();
   }
   private async puzzleSolved() {
     const W = this.world, f = this.f;
@@ -696,7 +851,10 @@ export class Game {
     this.cam.shake(0.3);
     this.cam.setShot({ target: W.spring.pos.clone().add(new THREE.Vector3(0, 1, 1)), distance: 27, ease: 3 });
     void this.tween(3.2, (k) => W.spring.setAwake(k));
-    void this.tween(7.5, (k) => this.applyMood(smoothstep(0, 1, k)));
+    // whatever the hour, the spring brings the morning with it
+    const d0 = this.dusk, n0 = this.nightAmount;
+    this.extras.s.tod = 0;
+    void this.tween(7.5, (k) => { const e = smoothstep(0, 1, k); this.dusk = d0 * (1 - e); this.nightAmount = n0 * (1 - e); this.applyMood(e); });
     for (let i = 0; i < 14; i++) {
       const a = Math.random() * 6.28, r = Math.random() * 2.2;
       this.fx.burst('glow', W.spring.pos.x + Math.cos(a) * r, W.spring.pos.y + 0.6, W.spring.pos.z + Math.sin(a) * r, 5, { color: 0x9ff5dc, speed: 1.2, up: 3.2, size: 0.16, life: 1.8 });
@@ -737,6 +895,7 @@ export class Game {
     p.locked = false;
     this.busy = false;
     this.objective();
+    this.save();
   }
   private async death() {
     if (this.dying) return;
@@ -767,7 +926,14 @@ export class Game {
     if (this.manual) return;
     this.input.update();
     const ui = this.ui;
-    if (this.mode === 'play' && this.input.pressed('pause') && !this.busy) ui.setPaused(!ui.paused);
+    const I = this.input;
+    if (ui.journalOpen) {
+      if (I.pressed('journal') || I.pressed('pause') || I.pressed('interact') || I.pressed('roll')) this.toggleJournal();
+      this.stage.render(0);
+      return;
+    }
+    if (this.mode === 'play' && I.pressed('journal') && !this.busy) { this.toggleJournal(); return; }
+    if (this.mode === 'play' && I.pressed('pause') && !this.busy) ui.setPaused(!ui.paused);
     if (ui.paused) { this.stage.render(0); return; }
     if (this.stopT > 0) { this.stopT -= dt; this.stage.render(0); return; }
     this.time += dt;
@@ -797,7 +963,13 @@ export class Game {
     }
     ui.update(dt);
     if (this.mode === 'title') {
-      if (this.input.anyKey) void this.startPlay();
+      if (!this.saved) { if (this.input.anyKey) void this.startPlay(); }
+      else {
+        const y = Math.abs(this.input.moveY) > 0.5 ? Math.sign(this.input.moveY) : 0;
+        if (y && y !== this.titleStick) { this.wipeAsked = false; ui.setTitleChoice(y > 0 ? 0 : 1); this.audio.play('uiMove'); }
+        this.titleStick = y;
+        if (this.input.pressed('interact') || this.input.pressed('attack')) this.titleConfirm();
+      }
       this.cam.setShot({ target: new THREE.Vector3(1.5 + Math.sin(this.time * 0.07) * 4, 0.3, 19 + Math.cos(this.time * 0.05) * 2), distance: 44, ease: 4 });
     }
     this.input.anyKey = false;
@@ -817,12 +989,15 @@ export class Game {
       ui.prompt(it && !this.busy ? it.label : null);
     }
     p.update(dt, this.input);
+    this.extras.update(dt);
+    this.extras.lateUpdate();
     G.uPlayer.value.copy(p.pos);
 
     // sword
     if (p.swordActive) {
       const fw = p.forward, spin = p.attackIndex === 2;
-      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : 1.6, cosArc: spin ? -1 : 0.2, id: p.swingId, power: spin ? 2 : 1 };
+      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : 1.6, cosArc: spin ? -1 : 0.2, id: p.swingId, power: (spin ? 2 : 1) + this.extras.power };
+      this.extras.swing(s);
       const broke = this.pots.swing(s) + this.tall.swing(s);
       const r = this.enemies.swing(s);
       if (r.hits) {
@@ -870,10 +1045,11 @@ export class Game {
     if (this.mode === 'play' && !this.busy) {
       const fighting = f.guardianAwake && !f.guardianDead;
       if (!fighting && this.zoneT > 1.2 && AREA[z] && this.zoneShown !== z) { this.zoneShown = z; ui.showArea(...AREA[z]!); }
-      if (!fighting && this.zoneT > 1.2 && this.music !== 'none') this.setMusic(f.restored ? 'restored' : MUSIC[z]);
+      if (!fighting && this.zoneT > 1.2 && this.music !== 'none') this.setMusic(this.zoneMusic(z));
       if ((this.checkT -= dt) <= 0) {
         this.checkT = 1.5;
-        if (p.state === 'free' && p.wade < 0.05 && this.enemies.threat(9) === 0 && !this.physics.deckAt(p.pos.x, p.pos.z)) this.checkpoint.copy(p.pos);
+        this.saveT -= 1.5;
+        if (p.state === 'free' && p.wade < 0.05 && this.enemies.threat(9) === 0 && !this.physics.deckAt(p.pos.x, p.pos.z)) { this.checkpoint.copy(p.pos); if (this.saveT <= 0) this.save(); }
       }
     }
     this.cam.update(dt, p.pos, p.vel, this.zone);
@@ -887,7 +1063,7 @@ export class Game {
     const wf = Math.hypot(SPOT.waterfall.x - fo.x, SPOT.waterfall.y - fo.z);
     this.audio.update(dt, {
       zone: this.zone, water: clamp(1 - (sd - 1) / 13), waterfall: clamp(1 - (wf - 4) / 24), lake: clamp(1 - (lakeDistance(fo.x, fo.z) - 1) / 13),
-      wind: 0.35 + 0.3 * Math.sin(this.time * 0.37) + 0.15 * Math.sin(this.time * 1.3), restore: this.restore, waterPan: clamp((sx - fo.x) / 12, -1, 1),
+      wind: 0.35 + 0.3 * Math.sin(this.time * 0.37) + 0.15 * Math.sin(this.time * 1.3), restore: this.restore, night: this.nightAmount, waterPan: clamp((sx - fo.x) / 12, -1, 1),
     });
   }
 
@@ -902,6 +1078,9 @@ export class Game {
     if (P.get('gate') || P.get('restore')) { f.gateOpen = true; this.world.gate.setOpen(1); this.world.gate.door.enabled = false; [0, 1].forEach((i) => this.world.gate.setRuneLit(i, 1)); }
     if (P.get('restore')) { f.guardianAwake = f.guardianDead = f.gateOpen = true; f.runes.fill(true); f.metElder = true; this.guardian.gone = true; this.guardian.cr.group.visible = false; this.applyMood(1); f.restored = true; this.world.spring.setAwake(1); this.world.statue.setAwake(1); this.world.lanterns.forEach((l) => l.setLit(true)); [0, 1, 2].forEach((i) => this.world.spring.setSocketLit(i, 1)); }
     if (P.get('lit')) { this.world.lanterns.forEach((l) => l.setLit(true)); this.world.braziers.forEach((b) => b.setLit(1)); }
+    const tod = +(P.get('tod') || 0);
+    if (tod) this.extras.setTime(tod as 1 | 2);
+    if (P.get('extras')) { Object.assign(this.extras.s, { rod: true, herb: 1, chick: 1, smith: 1, wind: true, hints: true }); f.metElder = true; }
     this.script = (P.get('act') || '').split(',').filter(Boolean).map((x) => [x.split('@')[0], +(x.split('@')[1] || 0)] as [string, number]);
     const mv = P.get('move')?.split(',').map(Number);
     if (mv) this.input.setTouchMove(mv[0], mv[1], true);
@@ -920,4 +1099,5 @@ export class Game {
     if (+(P.get('frames') || 0)) w.__done = false;
   }
 }
+const _c = new THREE.Color();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3();

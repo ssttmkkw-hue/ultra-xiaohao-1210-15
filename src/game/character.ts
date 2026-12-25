@@ -8,7 +8,7 @@ import { clamp, lerp, smoothstep, vnoise2 } from '../core/noise';
 import { B, NB, Body, Look, VillagerKind, buildBody, heroLook, villagerLook } from './characterParts';
 
 export type { VillagerKind } from './characterParts';
-export type Action = 'none' | 'attack1' | 'attack2' | 'attack3' | 'roll' | 'hurt' | 'pickup' | 'interact' | 'cheer' | 'die' | 'talk' | 'push';
+export type Action = 'none' | 'attack1' | 'attack2' | 'attack3' | 'roll' | 'hurt' | 'pickup' | 'interact' | 'cheer' | 'die' | 'talk' | 'push' | 'fish' | 'sit';
 
 export interface CharacterInput {
   speed: number;
@@ -469,6 +469,24 @@ export class Character {
         P.mix(armR, -0.55 - g1 * 0.3, 0, -s * 0.25, k); P.mix(foreR, -1.35 + g2 * 0.5, 0, s * 0.3 * g1, k);
         P.add(B.head, Math.sin(time * 2.6) * 0.07 * k, Math.sin(time * 1.1) * 0.08 * k, 0);
         P.add(B.spine, 0.04 * k);
+        break;
+      }
+      case 'fish': {
+        // t: 0 draw back · .5 rod out over the water · 1 leaning back against a fish
+        const back = 1 - seg(t, 0, 0.5), pull = seg(t, 0.5, 1), br = Math.sin(time * 1.4) * 0.03;
+        P.mix(B.armR, -1.05 - back * 1.5 - pull * 0.45 + br, 0, -0.12, 1); P.mix(B.foreR, -0.55 - back * 0.5 - pull * 0.55, 0, 0.2, 1); P.mix(B.handR, 0.25 - back * 0.5 - pull * 0.45, 0, 0, 1);
+        P.mix(B.armL, -0.85 - pull * 0.25 + br, 0, -0.35, 1); P.mix(B.foreL, -0.95 - pull * 0.35 + Math.sin(time * 11) * 0.16 * pull, 0, -0.5, 1);
+        P.mix(B.spine, 0.06 - pull * 0.22 - back * 0.12, -0.12, 0, 1); P.mix(B.head, 0.14, 0.06, 0, 1);
+        this.legsStance(P, 1, 0.22, 0.35 + pull * 0.45);
+        break;
+      }
+      case 'sit': {
+        const k = ease(seg(t, 0, 0.35));
+        for (const s of [1, -1]) {
+          P.mix(s > 0 ? B.thighL : B.thighR, s > 0 ? -1.5 : -2.05, 0, s * 0.16, k); P.mix(s > 0 ? B.shinL : B.shinR, s > 0 ? 0.12 : 1.25, 0, 0, k); P.mix(s > 0 ? B.footL : B.footR, -0.1, 0, 0, k);
+          P.mix(s > 0 ? B.armL : B.armR, -0.62, 0, s * 0.02, k); P.mix(s > 0 ? B.foreL : B.foreR, -0.7, 0, -s * 0.3, k);
+        }
+        P.mix(B.spine, 0.12 + Math.sin(time * 1.3) * 0.015, 0, 0, k); P.mix(B.head, -0.08, Math.sin(time * 0.5) * 0.2, 0, k);
         break;
       }
       case 'push': {

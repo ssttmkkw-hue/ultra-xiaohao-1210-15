@@ -1211,6 +1211,88 @@ export function buildBeehive(): Built {
   return done(k, 'beehive', [circ(0, 0, 0.42)]);
 }
 
+// =================================================================== traveller's camp
+
+/** Patched ridge tent on two forked poles, opening toward +Z, bedroll inside. */
+export function buildTent(): Built {
+  const k = new Kit(931);
+  const W = 1.25, L = 2.1, H = 1.62;
+  const pole = woodT(PAL.woodGrey, 0.95);
+  for (const z of [-L / 2, L / 2]) {
+    k.between(V(-0.16, 0, z), V(0.07, H + 0.2, z), 0.055, 0.06, pole, undefined, true);
+    k.between(V(0.16, 0, z), V(-0.07, H + 0.2, z), 0.055, 0.06, pole, undefined, true);
+  }
+  k.between(V(0, H, -L / 2 - 0.22), V(0, H, L / 2 + 0.22), 0.06, 0.06, pole, undefined, true);
+  const main = clothT(0xb8915a), trim = clothT(0x9a6a4c), patch = clothT(0x9c7644);
+  const nu = 12, nv = 8;
+  for (const s of [-1, 1]) {
+    const g = gridGeo(nu, nv, (i, j, out) => {
+      const u = i / nu, v = j / nv;
+      const sag = Math.sin(v * Math.PI) * 0.13 + Math.sin(u * Math.PI) * 0.07 * (1 - v);
+      out.set(s * (v * W - sag * 0.8), H + 0.035 - v * (H - 0.06) - sag * 0.55, (u - 0.5) * (L + 0.3) * (1 + v * 0.06));
+    }, s < 0, (i, j) => [(i / nu) * L * 2.4, (j / nv) * 5]);
+    paint(g, (p, _n, c, idx) => {
+      const i = idx % (nu + 1), j = Math.floor(idx / (nu + 1));
+      const seam = i === 0 || i === nu || j === nv;
+      const isPatch = s > 0 ? i > 6 && i < 10 && j > 2 && j < 6 : i > 2 && i < 5 && j > 3 && j < 7;
+      c.copy(seam ? trim : isPatch ? patch : main).multiplyScalar(0.78 + fbm2(p.x * 2.4 + 3, p.z * 2.4, 3, 8) * 0.42);
+    });
+    k.add(k.L.cloth, g);
+    // guy ropes and pegs
+    for (const z of [-L / 2 - 0.1, L / 2 + 0.1]) {
+      k.rope([V(s * W * 0.97, 0.12, z), V(s * (W + 0.35), 0.03, z * 1.12)], 0.012, thatchT(0xb9a070));
+      k.plank(0.04, 0.2, 0.04, M4(s * (W + 0.36), 0.07, z * 1.12, 0, 1, 0, -s * 0.35), pole);
+    }
+  }
+  // bedroll + pillow, blanket spilling out of the opening
+  const roll = softBox(0.78, 0.13, 1.75, 0.06, 3);
+  wobble(roll, 0.02, 3, 4);
+  paint(roll, (p, _n, c) => c.copy(Math.abs(p.z % 0.34) < 0.06 ? clothT(0xe8dcc0) : clothT(0x8a3f38)).multiplyScalar(0.95));
+  k.add(k.L.cloth, roll, M4(0.05, 0.09, 0.28, 0.06));
+  const pil = blob(0.2, 2, 1.25, 0.5, 0.8);
+  paint(pil, clothT(0xe6dcc6));
+  k.add(k.L.cloth, pil, M4(0.02, 0.2, -0.45, 0.2));
+  k.ao(groundAO);
+  return done(k, 'tent', [box(0, -0.1, 1.15, 1.0)], { footprint: { hw: 1.3, hd: 1.1 } });
+}
+
+/** Ring of river stones, crossed logs and a kettle on a tripod. anchors.flame, light included. */
+export function buildCampfire(): Built {
+  const k = new Kit(941);
+  const rng = k.rng;
+  // ash bed
+  const ash = blob(0.5, 2, 1, 0.12, 1);
+  wobble(ash, 0.03, 3, 6);
+  paint(ash, C(0.42, 0.4, 0.4));
+  k.add(k.M.dirt, ash, M4(0, 0.0, 0));
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2, s = rng.range(0.2, 0.28);
+    const st = softBox(s * 1.25, s, s, 0.07, 2);
+    wobble(st, 0.03, 3, k.s());
+    paint(st, C(1.05, 1.0, 0.94).multiplyScalar(rng.range(0.72, 1.05)));
+    k.add(k.M.rock, st, M4(Math.cos(a) * 0.5, s * 0.34, Math.sin(a) * 0.5, -a + Math.PI / 2));
+  }
+  for (let i = 0; i < 4; i++) {
+    const g = logGeo(0.062, 0.72, 950 + i);
+    paint(g, C(0.34, 0.27, 0.22));
+    k.add(k.M.wood, g, M4(Math.cos(i * 1.57) * 0.09, 0.17, Math.sin(i * 1.57) * 0.09, i * 1.57 + 0.4, 1, 0, 0.42));
+  }
+  const top = V(0, 1.42, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.5;
+    k.between(V(Math.cos(a) * 0.74, 0, Math.sin(a) * 0.74), V(-Math.cos(a) * 0.07, 1.52, -Math.sin(a) * 0.07), 0.042, 0.045, woodT(PAL.woodGrey, 0.8), undefined, true);
+  }
+  k.rope([top, V(0, 1.02, 0)], 0.01, C(0.3, 0.28, 0.26));
+  const kettle = lathe([[0.0, 0], [0.13, 0.01], [0.185, 0.08], [0.18, 0.17], [0.12, 0.235], [0.05, 0.25], [0.03, 0.285], [0, 0.29]], 16, 0.004, 3);
+  paint(kettle, C(0.62, 0.6, 0.62));
+  k.add(k.M.iron, kettle, M4(0, 0.74, 0));
+  const spout = tube([V(0.15, 0.08, 0), V(0.24, 0.14, 0), V(0.29, 0.22, 0)], [0.036, 0.026, 0.02], { radial: 7, capEnd: true });
+  paint(spout, C(0.62, 0.6, 0.62));
+  k.add(k.M.iron, spout, M4(0, 0.74, 0));
+  k.ao((p) => (Math.hypot(p.x, p.z) < 0.45 && p.y < 0.3 ? 0.7 : 1));
+  return done(k, 'campfire', [circ(0, 0, 0.66)], { lights: [light(0, 0.75, 0, 13, 9, 0xff9a4c)], anchors: { flame: V(0, 0.12, 0) } });
+}
+
 // =================================================================== dev viewer registry
 
 function showcase(): THREE.Group {
@@ -1244,6 +1326,7 @@ const logTris = (b: Built): Built => {
 };
 
 export const DEV: Record<string, () => THREE.Object3D | Built> = {
+  camp: () => { const g = new THREE.Group(); const t = buildTent().group, f = buildCampfire().group; t.position.set(-1.6, 0, -0.4); t.rotation.y = 0.5; f.position.set(1.3, 0, 0.8); g.add(t, f); return g; },
   elder: () => logTris(buildHouse('elder')),
   bakery: () => logTris(buildHouse('bakery')),
   workshop: () => logTris(buildHouse('workshop')),

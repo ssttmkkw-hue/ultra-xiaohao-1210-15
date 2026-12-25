@@ -12,21 +12,24 @@ import {
 import { makeRock, RockKind } from './rocks';
 import {
   heightAt, pathAt, pavedAt, forestAt, soilAt, slopeAt, waterDepthAt, isPlateau, cliffZ, lakeDistance, pathSamples, streamPath,
-  SPOT, PATHS, WATER, WATER_UP, HALF, GARDENS,
+  SPOT, PATHS, WATER, WATER_UP, HALF, GARDENS, cleared,
 } from './layout';
-import { stampOcclusion } from './terrain';
+import { stampOcclusion as stampGround } from './terrain';
 import type { Collider } from './types';
 
 const CELL = 24;
+const stampOcclusion: typeof stampGround = (x, z, ...rest) => { if (!cleared(x, z)) stampGround(x, z, ...rest); };
 
 /** Static geometry bucketed into spatial chunks so frustum culling keeps draw cost low. */
 export class ChunkSet {
   private cells = new Map<string, Batch>();
   put(mat: THREE.Material, geo: THREE.BufferGeometry, m: THREE.Matrix4) {
     const x = m.elements[12], z = m.elements[14];
+    if (cleared(x, z)) return;
     this.cell(x, z).add(mat, geo, m);
   }
   putBatch(b: Batch, m: THREE.Matrix4) {
+    if (cleared(m.elements[12], m.elements[14])) return;
     this.cell(m.elements[12], m.elements[14]).addBatch(b, m);
   }
   private cell(x: number, z: number): Batch {
@@ -87,14 +90,15 @@ export function buildNature(): NatureResult {
   const treeSpots: Array<[number, number, number]> = [];
 
   const placeTree = (t: Tree, x: number, z: number, s = 1, rot = rng.range(0, 6.28), solid = true) => {
+    KEEPOUT.push([x, z, t.radius * s + 0.6]);
+    treeSpots.push([x, z, t.radius * s]);
+    if (cleared(x, z, true)) return;
     const y = heightAt(x, z);
     chunks.putBatch(t.batch, M4(x, y - 0.05, z, rot, s));
     if (solid) colliders.push({ kind: 'circle', x, z, r: t.radius * s });
     stampOcclusion(x, z, t.radius * s * 2.2 + 1.3, 0.55, 0.2);
     stampOcclusion(x, z, t.canopyR * s * 0.9, 0.16, 0.5);
     canopies.push([x, y + t.height * s * 0.75, z, t.canopyR * s]);
-    treeSpots.push([x, z, t.radius * s]);
-    KEEPOUT.push([x, z, t.radius * s + 0.6]);
   };
 
   // ------------------------------------------------------------ hero trees (hand placed)
@@ -405,5 +409,5 @@ export function buildNature(): NatureResult {
   group.name = 'nature';
   // eslint-disable-next-line no-console
   console.log(`[nature] ${treeSpots.length} trees, ${colliders.length} colliders, built in ${(performance.now() - t0).toFixed(0)}ms`);
-  return { group, colliders, canopies, flowerSpots, lilyPads };
+  return { group, colliders: colliders.filter((c) => !cleared(c.x, c.z)), canopies, flowerSpots, lilyPads };
 }

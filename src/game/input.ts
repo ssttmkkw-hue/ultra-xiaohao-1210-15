@@ -1,11 +1,12 @@
 // Unified input: keyboard, gamepad and on-screen touch controls → one small action interface.
-export type Action = 'attack' | 'roll' | 'interact' | 'pause' | 'confirm';
+export type Action = 'attack' | 'roll' | 'interact' | 'pause' | 'confirm' | 'journal';
 
 const KEYMAP: Record<string, Action> = {
   Space: 'attack', KeyJ: 'attack', KeyZ: 'attack',
   ShiftLeft: 'roll', ShiftRight: 'roll', KeyK: 'roll', KeyX: 'roll',
   KeyE: 'interact', KeyF: 'interact', Enter: 'interact', KeyL: 'interact', KeyC: 'interact',
   Escape: 'pause', KeyP: 'pause',
+  Tab: 'journal', KeyM: 'journal',
 };
 
 export class Input {
@@ -71,7 +72,7 @@ export class Input {
       if (m > 0.22) { const s = Math.min(1, (m - 0.22) / 0.7) / m; x = ax * s; y = -ay * s; this.usingPad = true; }
       const dpx = (p.buttons[15]?.pressed ? 1 : 0) - (p.buttons[14]?.pressed ? 1 : 0), dpy = (p.buttons[12]?.pressed ? 1 : 0) - (p.buttons[13]?.pressed ? 1 : 0);
       if (dpx || dpy) { const dl = Math.hypot(dpx, dpy); x = dpx / dl; y = dpy / dl; }
-      const map: Array<[number, Action]> = [[0, 'attack'], [2, 'attack'], [1, 'roll'], [5, 'roll'], [3, 'interact'], [9, 'pause']];
+      const map: Array<[number, Action]> = [[0, 'attack'], [2, 'attack'], [1, 'roll'], [5, 'roll'], [3, 'interact'], [9, 'pause'], [8, 'journal']];
       for (const [bi, a] of map) {
         const now = !!p.buttons[bi]?.pressed;
         const key = bi + p.index * 20;

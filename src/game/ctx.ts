@@ -7,7 +7,7 @@ import type { Player } from './player';
 import type { CameraRig } from './camera';
 import type { World } from '../world/world';
 
-export type PickupKind = 'dew' | 'heart';
+export type PickupKind = 'dew' | 'heart' | 'ore';
 
 export interface Ctx {
   /** parent for dynamic objects */

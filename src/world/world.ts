@@ -1,14 +1,14 @@
 // World assembly: places the village, bridge, pier, props and the ruin site onto the terrain layout, registers
 // collision, decks, lights and smoke, and exposes the interactive pieces (gate, spring, plates...) to gameplay.
 import * as THREE from 'three';
-import { SPOT, heightAt, WATER, pathSamples, isPlateau, GARDENS } from './layout';
-import { makeBush, makeFern, makeFlowers, finishFoliage, FOLIAGE } from './flora';
+import { SPOT, SITES, ECHO_SPOTS, heightAt, WATER, pathSamples, isPlateau, GARDENS } from './layout';
+import { makeBush, makeFern, makeFlowers, makeLog, makeMushrooms, mushroomMat, finishFoliage, FOLIAGE } from './flora';
 import { Batch, M4 } from '../core/geo';
 import { Rng } from '../core/noise';
 import * as B from './buildings';
 import * as R from './ruins';
 import { stampOcclusion, stampOcclusionBox } from './terrain';
-import { mats } from '../art/materials';
+import { mats, G } from '../art/materials';
 import { textures } from '../art/textures';
 import { PAL } from '../art/style';
 import type { Built, Collider, PointLightDef } from './types';
@@ -34,6 +34,17 @@ export interface Sign {
   title: string;
   lines: string[];
 }
+/** A chime stone the hero can ring with the sword. */
+export interface EchoStone {
+  pos: THREE.Vector3;
+  setLit(t: number): void;
+  swing(angle: number): void;
+}
+/** Somewhere to sit down and let time pass. */
+export interface RestSpot {
+  pos: THREE.Vector3;
+  camp: boolean;
+}
 export interface World {
   group: THREE.Group;
   lights: LightRef[];
@@ -44,6 +55,10 @@ export interface World {
   gate: { pos: THREE.Vector3; rot: number; door: DynCollider; setOpen(t: number): void; setRuneLit(i: number, t: number): void };
   spring: { pos: THREE.Vector3; sockets: THREE.Vector3[]; setAwake(t: number): void; setSocketLit(i: number, t: number): void; bud: THREE.Vector3 };
   statue: { pos: THREE.Vector3; setAwake(t: number): void };
+  echoes: EchoStone[];
+  rests: RestSpot[];
+  /** 0 day → 1 night: windows and lamps burn brighter against the dark */
+  setNight(k: number): void;
   plates: Array<{ pos: THREE.Vector3; cell: [number, number]; setPressed(t: number): void }>;
   puzzle: { origin: THREE.Vector2; cell: number };
   pedestals: { forest: { pos: THREE.Vector3; socket: THREE.Vector3; setLit(t: number): void }; stone: { pos: THREE.Vector3; socket: THREE.Vector3; setLit(t: number): void } };
@@ -378,6 +393,70 @@ export function buildWorld(physics: Physics): World {
   prop(B.buildBeehive(), 7.5, 39.9, -0.3);
   prop(B.buildCrate(8), 4.7, 44.7, 0.4);
 
+  // ================================================================ later sites: lakeside camp, hill circle, mushroom ring
+  const rests: RestSpot[] = [];
+  const echoes: EchoStone[] = [];
+  const echoAt = (x: number, z: number, rot: number) => {
+    const e = place(R.buildEchoStone(echoes.length + 1), x, z, rot, { sink: 0.02 });
+    echoes.push({ pos: e.group.position.clone(), setLit: U<(t: number) => void>(e.group, 'setLit'), swing: U<(a: number) => void>(e.group, 'swing') });
+  };
+  {
+    const { x, y: z } = SITES.camp;
+    place(B.buildTent(), x - 2.4, z - 1.3, 0.62);
+    const fire = place(B.buildCampfire(), x, z, 0.3, { occlude: 0 });
+    stampOcclusion(x, z, 1.0, 0.35);
+    const fl = makeFlame(0.75);
+    fl.position.copy(fire.anchor('flame'));
+    group.add(fl);
+    smoke.push({ pos: fire.anchor('flame').setY(fire.anchor('flame').y + 1.1), kind: 'smoke' });
+    const lb = new Batch();
+    for (const [lx, lz, a, len, sd] of [[1.75, -0.35, 1.45, 1.7, 971], [-0.1, 1.75, 0.08, 1.8, 972]] as Array<[number, number, number, number, number]>) {
+      lb.addBatch(makeLog(sd, len, 0.21), M4(x + lx, heightAt(x + lx, z + lz) - 0.03, z + lz, a));
+      physics.addStatic({ kind: 'box', x: x + lx, z: z + lz, hw: len / 2, hd: 0.2, rot: a });
+      stampOcclusion(x + lx, z + lz, 1.0, 0.35);
+    }
+    group.add(finishFoliage(lb.build({ name: 'campLogs' })));
+    prop(B.buildCrate(21), x - 0.6, z - 2.7, 0.5, { scale: 0.9 });
+    prop(B.buildBarrel(22), x + 0.4, z - 2.9, 0.2, { scale: 0.9 });
+    rests.push({ pos: wpt(x + 1.0, z + 0.95), camp: true });
+    signs.push({ pos: wpt(x - 2.0, z + 0.5), title: '旅人的营地', lines: ['帐篷里没有人，炉火却一直没有熄。', '木牌上刻着一行字：「累了就坐下。天黑也好，天亮也好，路都会等你。」'] });
+    spots.campChest = wpt(x + 1.7, z - 2.5);
+  }
+  {
+    const { x, y: z } = SITES.circle;
+    const hs = [2.1, 1.7, 2.3, 1.5, 2.0, 1.8, 2.4];
+    hs.forEach((h, i) => {
+      const a = (i / hs.length) * Math.PI * 2 + 0.45;
+      const sx = x + Math.sin(a) * 3.5, sz = z + Math.cos(a) * 3.2;
+      place(R.buildMenhir(20 + i, h * (Math.cos(a) > 0.3 ? 0.62 : 1)), sx, sz, a + Math.PI + (Math.cos(a) < 0 ? 0 : Math.PI));
+      stampOcclusion(sx, sz, 1.0, 0.45);
+    });
+  }
+  {
+    // fairy ring: big toadstools in a circle, pale glowing ones between them
+    const { x, y: z } = SITES.ring;
+    const rb = new Batch();
+    for (let i = 0; i < 13; i++) {
+      const a = (i / 13) * Math.PI * 2 + 0.3;
+      if (i === 0) continue; // the way in
+      const rr = 2.35 + Math.sin(i * 2.3) * 0.18;
+      const mx = x + Math.sin(a) * rr, mz = z + Math.cos(a) * rr;
+      const big = i % 3 !== 1;
+      rb.add(mushroomMat(), makeMushrooms(980 + i, big ? 0 : 2, big ? 2.0 + (i % 4) * 0.25 : 1.5), M4(mx, heightAt(mx, mz) - 0.02, mz, i * 1.7));
+      if (big) physics.addStatic({ kind: 'circle', x: mx, z: mz, r: 0.3 });
+      stampOcclusion(mx, mz, 0.6, 0.35);
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = i * 0.9, mx = x + Math.sin(a) * 1.5, mz = z + Math.cos(a) * 1.4;
+      rb.add(M.plant, makeFlowers(990 + i, i % 2 ? 'bluebell' : 'daisy', 3, 0.22), M4(mx, heightAt(mx, mz) - 0.02, mz, i));
+    }
+    group.add(finishFoliage(rb.build({ name: 'fairyRing' })));
+    spots.ringChest = wpt(x, z - 0.4);
+  }
+  for (const [x, z, rot] of ECHO_SPOTS) echoAt(x, z, rot);
+  for (const [x, z] of [[-2.75, 18.5], [4.05, 21.75], [-2.35, 36.5]]) rests.push({ pos: wpt(x, z), camp: false });
+  spots.fishPier = spots.pierEnd.clone().add(new THREE.Vector3(-1.9, 0, -1.36));
+
   // flowers that only bloom once the spring is restored (scaled up from nothing by setBloom)
   const bloomMeshes: THREE.Mesh[] = [];
   {
@@ -427,6 +506,10 @@ export function buildWorld(physics: Physics): World {
     pool.push({ light: l, ref: null, k: 0 });
   }
   let lightTimer = 0;
+  let nightK = 0;
+  // a small warm glow the hero carries after dark (level follows the night)
+  const heroLight: LightRef = { pos: new THREE.Vector3(), color: 0xffc98a, intensity: 5.5, distance: 7.5, level: 0 };
+  lights.push(heroLight);
   let wanted: LightRef[] = [];
   const weight = (l: LightRef, restore: number) => l.level * (l.restoreOnly ? restore : 1);
 
@@ -444,6 +527,12 @@ export function buildWorld(physics: Physics): World {
       bud: sp.anchor('bud'),
       setAwake(t) { springAwake = t; U<(t: number) => void>(sp.group, 'setAwake')(t); },
       setSocketLit: U<(i: number, t: number) => void>(sp.group, 'setSocketLit'),
+    },
+    echoes, rests,
+    setNight(k) {
+      M.windowGlow.emissiveIntensity = 1.6 + k * 2.2;
+      nightK = k;
+      heroLight.level = k > 0.5 ? k : 0;
     },
     statue: { pos: st.group.position.clone(), setAwake: U<(t: number) => void>(st.group, 'setAwake') },
     pedestals: {
@@ -481,12 +570,14 @@ export function buildWorld(physics: Physics): World {
           }
         }
       }
+      heroLight.pos.set(G.uPlayer.value.x + 0.35, G.uPlayer.value.y + 1.5, G.uPlayer.value.z + 0.7);
       for (const s of pool) {
+        if (s.ref === heroLight) s.light.position.copy(heroLight.pos);
         const target = s.ref ? weight(s.ref, restore) : 0;
         s.k += (target - s.k) * Math.min(1, dt * 4);
         const base = s.ref ? s.ref.intensity : s.light.userData.base ?? 0;
         if (s.ref) s.light.userData.base = s.ref.intensity;
-        s.light.intensity = base * s.k * (0.92 + Math.sin(performance.now() * 0.013 + s.light.id) * 0.05);
+        s.light.intensity = base * s.k * (1 + nightK * 1.1) * (0.92 + Math.sin(performance.now() * 0.013 + s.light.id) * 0.05);
       }
     },
   };

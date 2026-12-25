@@ -492,3 +492,45 @@ export function zoneAt(x: number, z: number): Zone {
   if (forestAmount(x, z) > 0.35 || x < -18) return 'forest';
   return 'village';
 }
+
+/**
+ * Later-added sites. The scatter keeps drawing the same random numbers, it just skips whatever would land here,
+ * so the rest of the valley stays exactly where it was. x, z, radius for plants / rocks, radius for trees,
+ * and how far the tree clearing shifts south (toward the camera, where crowns would hide the site).
+ */
+export const SITES = {
+  camp: new THREE.Vector2(20.5, 47.2),
+  circle: new THREE.Vector2(42.5, -13.5),
+  ring: new THREE.Vector2(-41, 40.5),
+};
+/** chime stones scattered over the valley: x, z, facing */
+export const ECHO_SPOTS: Array<[number, number, number]> = [
+  [-9.6, 42.2, 0.35], [SITES.circle.x, SITES.circle.y - 0.2, 0.1], [13.6, -13.4, 0.25], [44.6, 41.0, -0.4],
+  [-36.4, -14.4, 0.3], [SITES.ring.x - 5.2, SITES.ring.y - 1.2, 0.5], [27.6, 47.2, -0.25], [11.8, -43.0, -0.35],
+];
+/** where the three runaway chicks hide */
+export const CHICK_SPOTS: Array<[number, number]> = [[16.2, 31.6], [-20.5, 15.8], [30.5, 15.5]];
+const CLEARED: Array<[number, number, number, number, number]> = [
+  [SITES.camp.x, SITES.camp.y, 3.6, 9.5, 5], [SITES.circle.x, SITES.circle.y, 4.4, 6.4, 1.2], [SITES.ring.x, SITES.ring.y, 3.6, 8, 3],
+  ...ECHO_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 1.5, 6.0, 4.2]),
+  ...CHICK_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 0.8, 5.2, 3.8]),
+];
+export const cleared = (x: number, z: number, tree = false) => CLEARED.some(([cx, cz, r, rt, south]) => Math.hypot(x - cx, z - cz - (tree ? south : 0)) < (tree ? rt : r));
+
+/** Trodden earth at the later sites. Call after the nature scatter (which reads the path map) and before the terrain is baked. */
+export function wearSites() {
+  build();
+  const wear: Array<[number, number, number, number]> = [
+    [SITES.camp.x, SITES.camp.y, 1.7, 0.95], [SITES.camp.x - 1.6, SITES.camp.y - 0.2, 0.9, 0.7], [SITES.circle.x, SITES.circle.y + 0.4, 2.0, 0.62], [SITES.ring.x, SITES.ring.y, 1.0, 0.45],
+  ];
+  for (const [cx, cz, r, v] of wear) {
+    const rr = Math.ceil((r + 2) / CRES), ci = Math.round((cx + HALF) / CRES), cj = Math.round((cz + HALF) / CRES);
+    for (let j = Math.max(0, cj - rr); j <= Math.min(CN - 1, cj + rr); j++)
+      for (let i = Math.max(0, ci - rr); i <= Math.min(CN - 1, ci + rr); i++) {
+        const x = -HALF + (i + 0.5) * CRES, z = -HALF + (j + 0.5) * CRES;
+        const d = Math.hypot(x - cx, z - cz) + (fbm2(x * 0.7, z * 0.7, 3, 55) - 0.5) * 1.3;
+        const idx = j * CN + i;
+        fPath[idx] = Math.max(fPath[idx], smoothstep(r + 0.8, r - 0.4, d) * v);
+      }
+  }
+}

@@ -7,7 +7,8 @@
 | 类别 | 生成方式 | 位置 |
 |---|---|---|
 | 贴图（草、土、岩、木、树皮、茅草、灰泥、金属、布、叶片图集、植物图集、符文、水法线、焦散、噪声） | 运行时用噪声 / Worley / 手写绘制函数生成的 DataTexture | `src/art/textures.ts` |
-| 模型（地形、树、岩石、房屋、道具、遗迹、角色、动物、敌人） | 运行时由代码拼装几何体并烘焙顶点色 | `src/world/*`、`src/game/character*.ts`、`src/game/creatures.ts` |
+| 模型（地形、树、岩石、房屋、道具、遗迹、角色、动物、敌人） | 运行时由代码拼装几何体并烘焙顶点色 | `src/world/*`、`src/game/character*.ts`、`src/game/creatures.ts`、`src/game/beetle.ts`、`src/game/extras.ts` |
+| 鱼类插图与手记界面 | 手写 SVG / CSS | `src/game/content.ts`、`src/ui/ui.ts` |
 | 动画 | 全程序化（骨骼姿态函数 + 弹簧 / verlet 次级运动） | 同上 |
 | 音效、环境声、音乐 | Web Audio 实时合成 | `src/audio/audio.ts` |
 | 字体 | 使用系统自带衬线字体（Noto Serif SC / 思源宋体 / 宋体回退），未打包任何字体文件 | `src/ui/ui.ts` |

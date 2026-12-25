@@ -18,6 +18,10 @@ export const G = {
   /** 0 → dormant world, 1 → restored (after the spring is revived) */
   uRestore: { value: 0 },
   uSunDir: { value: SUN_DIR.clone() },
+  /** 0 day → 1 moonlit night */
+  uNight: { value: 0 },
+  /** multiplier for unlit sprites (particles, butterflies, smoke) so they follow the time of day */
+  uDayTint: { value: new THREE.Color(1, 1, 1) },
 };
 
 const WIND_GLSL = /* glsl */ `

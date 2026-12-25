@@ -7,13 +7,13 @@
 // Every public method is a safe no-op until `resume()` has been called from a user gesture.
 
 export type Surface = 'grass' | 'dirt' | 'stone' | 'wood' | 'water' | 'sand' | 'leaves';
-export type MusicMood = 'none' | 'title' | 'village' | 'forest' | 'lake' | 'ruins' | 'battle' | 'restored';
+export type MusicMood = 'none' | 'title' | 'village' | 'forest' | 'lake' | 'ruins' | 'battle' | 'restored' | 'night';
 export type Sfx =
   | 'swing1' | 'swing2' | 'swing3' | 'hitEnemy' | 'hitStone' | 'hitWood' | 'cutGrass' | 'potBreak'
   | 'roll' | 'hurt' | 'pickup' | 'heart' | 'rune' | 'chestOpen' | 'itemFanfare' | 'doorOpen' | 'gateRumble'
   | 'platePress' | 'blockPush' | 'lanternLight' | 'splash' | 'enemyHop' | 'enemyWindup' | 'enemyDie' | 'spore'
   | 'guardianStomp' | 'guardianSlam' | 'guardianWake' | 'guardianDie' | 'talk' | 'uiMove' | 'uiConfirm' | 'uiOpen'
-  | 'secret' | 'restoreSwell' | 'chicken' | 'frog' | 'birdFlap' | 'bushRustle' | 'coin';
+  | 'secret' | 'restoreSwell' | 'chicken' | 'frog' | 'birdFlap' | 'bushRustle' | 'coin' | 'beetleWindup' | 'beetleCharge' | 'beetleCrash' | 'cast' | 'plop' | 'bite' | 'reelClick' | 'lineSnap' | 'pageTurn' | 'windBlade' | 'chick';
 
 export interface AmbienceState {
   zone: 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream';
@@ -27,6 +27,8 @@ export interface AmbienceState {
   wind: number;
   /** 0..1 world restored (more birds, brighter) */
   restore: number;
+  /** 0..1 night: crickets instead of birds */
+  night?: number;
   /** -1..1 stereo position of the nearest water relative to the camera */
   waterPan?: number;
 }
@@ -181,6 +183,21 @@ const MOODS: Record<Exclude<MusicMood, 'none'>, MoodDef> = {
     lead: 'bell', leadOct: 12, leadGain: 0.085, restProb: 0.12,
     drone: 0.035,
     bells: { gain: 0.03, prob: 0.2, degrees: [0, 4, 7, 9], oct: 24 },
+  },
+  night: {
+    bpm: 58, beats: 4, root: 62, scale: MAJOR, prog: [0, 5, 3, 0],
+    motifs: [
+      [[0, 4, 1], [1, 2, 1], [2, 1, 2]],
+      [[0.5, 7, 1.5], [2, 5, 2]],
+      [[0, 2, 1.5], [1.5, 1, 0.5], [2, 0, 2]],
+      [[1, 9, 1], [2, 7, 2]],
+    ],
+    seq: [0, -1, 2, -1, 1, -1, 3, -1],
+    lead: 'kalimba', leadOct: 0, leadGain: 0.085, restProb: 0.12,
+    arp: { inst: 'harp', pattern: [0, 2, 1, 3], step: 1, gain: 0.034, oct: 0 },
+    bells: { gain: 0.028, prob: 0.4, degrees: [0, 2, 4, 7, 9], oct: 24 },
+    bass: { beats: [0], gain: 0.06, oct: -24 },
+    pad: 0.024,
   },
   battle: {
     bpm: 124, beats: 4, root: 50, scale: DORIAN, prog: [0, 0, 3, 4],
@@ -628,6 +645,23 @@ export class AudioSystem {
     this.withCtx(0, this.buses[0], opts.volume ?? 1, pitch, opts.pan ?? 0, () => this.sfx(name));
   }
 
+  /** an echo stone's own bell note, plus a soft fifth */
+  chime(midi: number, volume = 1): void {
+    if (!this.ready) return;
+    this.withCtx(0, this.buses[0], volume, 1, 0, () => {
+      this.note('bell', mtof(midi), 0, 0.2, 1, 0, 0.9);
+      this.note('bell', mtof(midi - 12), 0.01, 0.12, 1, 0, 0.9);
+      this.note('harp', mtof(midi + 7), 0.06, 0.03, 1, 0.2, 0.9);
+    });
+  }
+  /** play a small tune: [midi, beat] pairs */
+  tune(notes: Array<[number, number]>, spb = 0.42, volume = 1): void {
+    if (!this.ready) return;
+    this.withCtx(0, this.buses[0], volume, 1, 0, () => {
+      for (const [m, b] of notes) { this.note('bell', mtof(m), b * spb, 0.15, 1, (m - 74) * 0.04, 0.9); this.note('harp', mtof(m - 12), b * spb, 0.07, 1, 0, 0.7); }
+    });
+  }
+
   private sfx(name: Sfx): void {
     const n = this.n.bind(this), o = this.o.bind(this);
     switch (name) {
@@ -828,6 +862,49 @@ export class AudioSystem {
       case 'bushRustle':
         n(0.3, 0.24, { type: 'pink', f: 3500, q: 0.8, a: 0.03 });
         n(0.2, 0.14, { ft: 'highpass', f: 5000, t: 0.05, a: 0.02 });
+        break;
+      case 'beetleWindup':
+        for (let i = 0; i < 9; i++) n(0.05, 0.12 + i * 0.012, { f: 1500 + i * 90, q: 3, t: i * 0.085 });
+        o(84, 0.8, 0.2, { wave: 'sawtooth', f1: 150, lp: 520, a: 0.25, vib: 24, vibDepth: 0.06 });
+        break;
+      case 'beetleCharge':
+        for (let i = 0; i < 9; i++) { o(92, 0.06, 0.24, { f1: 58, t: i * 0.075 }); n(0.05, 0.1, { type: 'pink', f: 900, q: 1, t: i * 0.075 }); }
+        break;
+      case 'beetleCrash':
+        o(110, 0.3, 0.42, { f1: 46 });
+        n(0.28, 0.4, { type: 'pink', f: 700, f1: 260, q: 0.7, rev: 0.3 });
+        for (let i = 0; i < 5; i++) n(0.05, 0.16, { f: rnd(1600, 3600), q: 4, t: 0.05 + i * 0.055, rev: 0.2 });
+        break;
+      case 'cast':
+        n(0.3, 0.26, { f: 900, f1: 3600, q: 1.6, a: 0.1 });
+        for (let i = 0; i < 8; i++) n(0.012, 0.1, { f: 4200, q: 5, t: 0.16 + i * 0.045 });
+        break;
+      case 'plop':
+        o(520, 0.09, 0.22, { f1: 190 });
+        n(0.12, 0.12, { f: 1500, q: 1, t: 0.02, rev: 0.2 });
+        break;
+      case 'bite':
+        n(0.24, 0.32, { f: 1500, f1: 600, q: 0.8 });
+        o(988, 0.1, 0.2, { wave: 'triangle' });
+        o(1319, 0.22, 0.2, { t: 0.08, wave: 'triangle', rev: 0.3 });
+        break;
+      case 'reelClick':
+        n(0.014, 0.1, { f: 3800, q: 5 });
+        break;
+      case 'lineSnap':
+        o(1500, 0.16, 0.18, { wave: 'triangle', f1: 240 });
+        n(0.3, 0.24, { f: 1200, f1: 500, q: 0.7, t: 0.08, rev: 0.2 });
+        break;
+      case 'pageTurn':
+        n(0.26, 0.2, { type: 'pink', f: 2200, f1: 5200, q: 0.8, a: 0.09 });
+        n(0.1, 0.12, { ft: 'highpass', f: 5200, t: 0.2 });
+        break;
+      case 'windBlade':
+        n(0.55, 0.42, { f: 1600, f1: 5200, q: 2.4, a: 0.05, rev: 0.4 });
+        o(1318, 0.5, 0.06, { f1: 1975, a: 0.05, rev: 0.6 });
+        break;
+      case 'chick':
+        for (let i = 0; i < 3; i++) o(rnd(2700, 3300), 0.075, 0.07, { f1: 2300, t: i * 0.13 });
         break;
       case 'coin':
         o(1568, 0.08, 0.14, { wave: 'triangle' });
@@ -1057,7 +1134,7 @@ export class AudioSystem {
     }
     const mix = [0, 0, 0, 0, 0, 0];
     for (const z of ZONES) for (let i = 0; i < 6; i++) mix[i] += (ZONE_MIX[z][i] * this.zoneW[z]) / (sum || 1);
-    const wind = clamp01(amb.wind), restore = clamp01(amb.restore);
+    const wind = clamp01(amb.wind), restore = clamp01(amb.restore), night = clamp01(amb.night ?? 0);
 
     this.ambTimer -= dt;
     if (this.ambTimer <= 0) {
@@ -1070,19 +1147,19 @@ export class AudioSystem {
       if (a.streamPan) a.streamPan.pan.setTargetAtTime(Math.max(-1, Math.min(1, amb.waterPan ?? 0)) * 0.7, t, tc);
       a.fall.gain.setTargetAtTime(clamp01(amb.waterfall) ** 1.5 * 0.2, t, tc);
       a.lake.gain.setTargetAtTime(clamp01(amb.lake) * 0.16, t, tc);
-      a.insects.gain.setTargetAtTime(mix[3] * 0.028 * (1 + restore * 0.3), t, tc);
+      a.insects.gain.setTargetAtTime((mix[3] * (1 + restore * 0.3) + night * 1.3) * 0.028, t, tc);
       a.drone.gain.setTargetAtTime(mix[4] * 0.032 * (1 - restore * 0.6), t, tc);
     }
 
     // birds
-    const birdRate = mix[2] * (0.75 + restore * 0.9);
+    const birdRate = mix[2] * (0.75 + restore * 0.9) * (1 - night * 0.97);
     this.birdTimer -= dt * Math.max(0.05, birdRate);
     if (this.birdTimer <= 0) {
       this.birdTimer = rnd(0.5, 3.2);
       this.bird(amb.zone, restore);
     }
     // village life (distant hen, wind chime)
-    this.lifeTimer -= dt * mix[5];
+    this.lifeTimer -= dt * mix[5] * (1 - night * 0.8);
     if (this.lifeTimer <= 0) {
       this.lifeTimer = rnd(9, 20);
       this.withCtx(1, this.buses[1], 1, rnd(0.9, 1.1), rnd(-0.7, 0.7), () => {

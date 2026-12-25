@@ -19,7 +19,7 @@ function inst(g: THREE.InstancedBufferGeometry, name: string, data: number[], si
   g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(data), size));
 }
 const COMMON = /* glsl */ `
-uniform float uTime; uniform vec4 uWind; uniform float uRestore;
+uniform float uTime; uniform vec4 uWind; uniform float uRestore; uniform float uNight; uniform vec3 uDayTint;
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 `;
 function mesh(g: THREE.InstancedBufferGeometry, mat: THREE.ShaderMaterial, count: number, order = 8): THREE.Mesh {
@@ -64,7 +64,7 @@ vec3 path(float t, float ph, float r) {
   return vec3(sin(t * 0.7 + ph) * r + sin(t * 1.9 + ph * 2.0) * 0.35, sin(t * 1.3 + ph * 3.0) * 0.28 + sin(t * 3.1 + ph) * 0.1, cos(t * 0.53 + ph * 1.7) * r + cos(t * 2.3 + ph) * 0.35);
 }
 void main() {
-  vUv = uv; vCol = iCol;
+  vUv = uv; vCol = iCol * uDayTint;
   float t = uTime * iPar.y + iPar.x;
   // rest on a flower now and then
   float rest = smoothstep(0.75, 0.85, sin(t * 0.21 + iPar.x) * 0.5 + 0.5);
@@ -74,7 +74,7 @@ void main() {
   vec3 right = vec3(fwd.z, 0.0, -fwd.x);
   float flap = sin(uTime * mix(26.0, 5.0, rest) + iPar.x * 7.0) * mix(1.05, 0.5, rest) + 0.35;
   float side = sign(position.x);
-  vec3 lp = vec3(abs(position.x) * cos(flap) * side, abs(position.x) * sin(flap), position.z) * iPar.z;
+  vec3 lp = vec3(abs(position.x) * cos(flap) * side, abs(position.x) * sin(flap), position.z) * iPar.z * (1.0 - uNight);
   vec3 wp = c + right * lp.x + vec3(0.0, lp.y, 0.0) + fwd * lp.z;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`,
@@ -135,7 +135,7 @@ void main() {
   vec3 ax = normalize(vec3(cos(a), 0.6 * sin(b), sin(a)));
   vec3 ay = normalize(cross(ax, vec3(sin(b), cos(b), 0.3)));
   vec3 wp = p + (ax * position.x + ay * position.y) * iPar.z;
-  vUv = iUv.xy + uv * iUv.zw; vCol = iCol;
+  vUv = iUv.xy + uv * iUv.zw; vCol = iCol * uDayTint;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`,
     fragmentShader: /* glsl */ `
@@ -167,10 +167,10 @@ void main() {
   p = mod(p - uFocus + box * 0.5, box) - box * 0.5 + uFocus;
   p.y = uFocus.y + 0.3 + mod(p.y - uFocus.y, box.y);
   // fireflies: a fraction of the motes turn into warm-green wandering lights when the world is restored
-  float fly = step(0.72, iSeed.w) * uRestore;
+  float fly = max(step(0.72, iSeed.w) * uRestore, step(0.55, iSeed.w) * uNight);
   float tw = 0.5 + 0.5 * sin(uTime * (1.5 + iSeed.w * 3.0) + iSeed.x * 50.0);
   float size = mix(0.045 + iSeed.w * 0.05, 0.22, fly);
-  vec3 col = mix(vec3(1.0, 0.95, 0.8) * (0.25 + tw * 0.55), vec3(0.75, 1.0, 0.45) * (0.8 + tw * 2.2), fly);
+  vec3 col = mix(vec3(1.0, 0.95, 0.8) * (0.25 + tw * 0.55) * (1.0 - uNight * 0.75), vec3(0.75, 1.0, 0.45) * (0.8 + tw * 2.2), fly);
   vCol = vec4(col, uAmount);
   vUv = uv;
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -237,7 +237,7 @@ void main() {
     p.y += life * 1.2; p.x += sin(life * 5.0 + iPar.z * 9.0) * 0.1;
     size = 0.2 + life * 0.5; alpha = (1.0 - life) * 0.25 * smoothstep(0.0, 0.2, life); col = vec3(1.0);
   }
-  vCol = vec4(col, alpha);
+  vCol = vec4(col * uDayTint, alpha);
   float rot = iPar.z * 6.283 + life * (iPar.w - 0.5) * 2.0;
   vec2 q = vec2(position.x * cos(rot) - position.y * sin(rot), position.x * sin(rot) + position.y * cos(rot));
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -285,12 +285,12 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`,
     fragmentShader: /* glsl */ `
-varying vec2 vUv; varying float vA; uniform float uStrength; uniform float uRestore;
+varying vec2 vUv; varying float vA; uniform float uStrength; uniform float uRestore; uniform float uNight; uniform vec3 uDayTint;
 void main() {
   float edge = smoothstep(0.0, 0.5, vUv.x) * smoothstep(1.0, 0.5, vUv.x);
   float len = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.35, vUv.y);
   float a = edge * edge * len * vA * 0.11 * uStrength * (1.0 + uRestore * 0.6);
-  gl_FragColor = vec4(vec3(1.0, 0.92, 0.7) * a, 1.0);
+  gl_FragColor = vec4(mix(vec3(1.0, 0.92, 0.7) * uDayTint, vec3(0.34, 0.46, 0.7), uNight) * a, 1.0);
 }`,
   });
   return mesh(g, mat, org.length / 3, 9);
@@ -344,8 +344,8 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`,
     fragmentShader: /* glsl */ `
-varying float vX;
-void main() { gl_FragColor = vec4(vec3(0.05, 0.11, 0.12), 0.55 - vX * 0.2); }`,
+varying float vX; uniform vec3 uDayTint;
+void main() { gl_FragColor = vec4(vec3(0.05, 0.11, 0.12) * uDayTint, 0.55 - vX * 0.2); }`,
   });
   return mesh(g, mat, n, 1);
 }

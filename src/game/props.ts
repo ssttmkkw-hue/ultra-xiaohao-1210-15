@@ -22,6 +22,10 @@ export class Pickups {
   private dewMat: THREE.MeshStandardMaterial;
   private heartGeo: THREE.BufferGeometry;
   private heartMat: THREE.MeshStandardMaterial;
+  private oreGeo: THREE.BufferGeometry;
+  private oreMat: THREE.MeshStandardMaterial;
+  /** how far the hero draws pickups in */
+  reach = 1.9;
   onCollect: (k: PickupKind) => void = () => {};
 
   constructor(private ctx: Ctx) {
@@ -36,11 +40,14 @@ export class Pickups {
     s.bezierCurveTo(0.19, 0.17, 0.2, -0.02, 0, -0.17);
     this.heartGeo = new THREE.ExtrudeGeometry(s, { depth: 0.035, bevelEnabled: true, bevelSize: 0.022, bevelThickness: 0.022, bevelSegments: 2, curveSegments: 8 });
     this.heartGeo.translate(0, 0, -0.018);
+    this.oreGeo = new THREE.OctahedronGeometry(0.17, 0);
+    this.oreGeo.scale(0.8, 1.35, 0.8);
+    this.oreMat = new THREE.MeshStandardMaterial({ color: 0xa8cdee, emissive: 0x4f9cff, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.4, flatShading: true, envMapIntensity: 1.6 });
     this.heartMat = new THREE.MeshStandardMaterial({ color: 0x9fdc62, emissive: 0x58b23a, emissiveIntensity: 1.3, roughness: 0.4 });
   }
 
   spawn(kind: PickupKind, x: number, y: number, z: number, pop = true, life = 22) {
-    const mesh = new THREE.Mesh(kind === 'dew' ? this.dewGeo : this.heartGeo, kind === 'dew' ? this.dewMat : this.heartMat);
+    const mesh = new THREE.Mesh(kind === 'dew' ? this.dewGeo : kind === 'ore' ? this.oreGeo : this.heartGeo, kind === 'dew' ? this.dewMat : kind === 'ore' ? this.oreMat : this.heartMat);
     mesh.position.set(x, y, z);
     mesh.castShadow = true;
     this.ctx.root.add(mesh);
@@ -70,12 +77,12 @@ export class Pickups {
       m.rotation.y = p.t * 2.2 + p.phase;
       const dx = player.pos.x - m.position.x, dz = player.pos.z - m.position.z, dy = player.pos.y + 0.6 - m.position.y;
       const d = Math.hypot(dx, dz);
-      if (p.t > 0.4 && d < 1.9 && player.state !== 'dead') {
+      if (p.t > 0.4 && d < this.reach && player.state !== 'dead') {
         const sp = (10 * dt) / Math.max(d, 0.01);
         m.position.x += dx * Math.min(1, sp); m.position.z += dz * Math.min(1, sp); m.position.y += dy * Math.min(1, dt * 8);
         if (d < 0.45) {
           this.onCollect(p.kind);
-          this.ctx.fx.burst('glow', m.position.x, m.position.y, m.position.z, 5, { color: p.kind === 'dew' ? 0x8ff0e0 : 0xb8f080, speed: 1.2, up: 1.2, size: 0.1, life: 0.5 });
+          this.ctx.fx.burst('glow', m.position.x, m.position.y, m.position.z, 5, { color: p.kind === 'dew' ? 0x8ff0e0 : p.kind === 'ore' ? 0x9cc8ff : 0xb8f080, speed: 1.2, up: 1.2, size: 0.1, life: 0.5 });
           this.ctx.root.remove(m);
           this.list.splice(i, 1);
           continue;
@@ -264,6 +271,12 @@ export class Chest {
     const r = this.group.rotation.y;
     return new THREE.Vector3(this.pos.x + Math.sin(r) * 0.95, this.pos.y, this.pos.z + Math.cos(r) * 0.95);
   }
+  /** already looted in a saved journey */
+  openNow() {
+    this.opened = true;
+    this.t = 1;
+    this.lid.rotation.x = -1.9;
+  }
   open() {
     this.opened = true;
     this.t = 0.0001;
@@ -349,6 +362,19 @@ export class PushBlocks {
       this.pressed[i] += (on - this.pressed[i]) * Math.min(1, dt * 10);
       p.setPressed(this.pressed[i]);
     });
+  }
+  /** put the blocks back where a saved journey left them */
+  restoreCells(cells: Array<[number, number]>, solved: boolean) {
+    this.blocks.forEach((b, i) => {
+      if (!cells[i]) return;
+      b.cell = [cells[i][0], cells[i][1]];
+      b.t = 1;
+      const p = this.cellPos(b.cell);
+      b.group.position.copy(p);
+      b.dyn.c.x = p.x; b.dyn.c.z = p.z;
+    });
+    this.solved = solved;
+    this.count = this.ctx.world.plates.filter((p) => this.blocks.some((b) => b.cell[0] === p.cell[0] && b.cell[1] === p.cell[1])).length;
   }
   private check() {
     const { world } = this.ctx;

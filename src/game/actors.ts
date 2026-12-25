@@ -6,6 +6,7 @@ import {
   Creature, createChicken, createChick, createRabbit, createDuck, createFrog, createSquirrel, createCat, createDeer, createBird,
   createThornling, createSporecap, createSporeBall, createGuardian,
 } from './creatures';
+import { createBeetle } from './beetle';
 import type { DynCollider } from './physics';
 import { clamp } from '../core/noise';
 import { heightAt, waterDepthAt, WATER } from '../world/layout';
@@ -35,6 +36,8 @@ export class Npc {
   private wait = 2;
   private speed = 0;
   private homeFacing: number;
+  /** neighbours a wandering villager gives a wide berth, so talking to one never catches the other */
+  avoid: THREE.Vector3[] = [];
   constructor(private ctx: Ctx, public kind: VillagerKind, public name: string, public home: THREE.Vector3, facing: number, private wander = 0) {
     this.char = createVillager(kind);
     this.pos = home.clone();
@@ -60,7 +63,8 @@ export class Npc {
           want = Math.atan2(tx, tz);
           const nx = this.pos.x + (tx / td) * sp * dt, nz = this.pos.z + (tz / td) * sp * dt;
           this.dyn.enabled = false;
-          const ok = physics.walkable(nx, nz) && !physics.blocked(nx, nz, 0.3) && Math.hypot(nx - player.pos.x, nz - player.pos.z) > 0.9;
+          const ok = physics.walkable(nx, nz) && !physics.blocked(nx, nz, 0.3) && Math.hypot(nx - player.pos.x, nz - player.pos.z) > 0.9
+            && !this.avoid.some((a) => Math.hypot(nx - a.x, nz - a.z) < 2.6 && Math.hypot(nx - a.x, nz - a.z) < Math.hypot(this.pos.x - a.x, this.pos.z - a.z));
           this.dyn.enabled = true;
           if (ok) { this.pos.x = nx; this.pos.z = nz; } else { this.target = null; this.wait = 0.6; sp = 0; }
         }
@@ -432,6 +436,127 @@ class Sporecap extends Foe {
   }
 }
 
+/** Boulder-backed charger: armoured in front, helpless once it has rammed something. */
+export class Beetle extends Foe {
+  private dyn: DynCollider;
+  private dir = new THREE.Vector2();
+  private target: THREE.Vector3 | null = null;
+  private wait = rand(1, 3);
+  private struck = false;
+  private dustT = 0;
+  constructor(ctx: Ctx, x: number, z: number) {
+    super(ctx);
+    this.cr = createBeetle();
+    this.pos.set(x, heightAt(x, z), z);
+    this.home.copy(this.pos);
+    this.radius = 0.6;
+    this.hp = 4;
+    this.facing = rand(0, TAU);
+    ctx.root.add(this.cr.group);
+    this.dyn = ctx.physics.addDynamic({ kind: 'circle', x, z, r: 0.5 }, this);
+  }
+  get open() { return this.state === 'dazed' || this.state === 'recover'; }
+  private step(speed: number, dt: number): number {
+    const ox = this.pos.x, oz = this.pos.z;
+    const want = speed * dt;
+    this.ctx.physics.move(this.pos, 0.46, Math.sin(this.facing) * want, Math.cos(this.facing) * want, this.dyn);
+    return want > 1e-5 ? ((this.pos.x - ox) * Math.sin(this.facing) + (this.pos.z - oz) * Math.cos(this.facing)) / want : 1;
+  }
+  update(dt: number) {
+    const { ctx } = this;
+    const { player } = ctx;
+    this.t += dt;
+    this.time += dt;
+    const { dx, dz, d } = this.toPlayer();
+    if (d > 45) return;
+    const homeD = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z);
+    // territorial: it loses interest once the hero has left its patch
+    const aggro = d < 8.5 && Math.hypot(player.pos.x - this.home.x, player.pos.z - this.home.z) < 10 && player.state !== 'dead' && !player.locked;
+    let st = this.t, anim = this.state, sp = 0;
+    switch (this.state) {
+      case 'idle':
+        if (aggro && homeD < 13) {
+          this.target = null;
+          this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 3);
+          if (this.t > this.wait && Math.abs(angDiff(this.facing, Math.atan2(dx, dz))) < 0.3) { this.set('windup'); ctx.sfx('beetleWindup', this.pos, 0.9); }
+        } else if (this.target) {
+          const tx = this.target.x - this.pos.x, tz = this.target.z - this.pos.z;
+          if (Math.hypot(tx, tz) < 0.3 || this.t > 6) { this.target = null; this.set('idle'); this.wait = rand(1.5, 4); break; }
+          this.facing = turnTo(this.facing, Math.atan2(tx, tz), dt * 2.5);
+          sp = 0.9;
+          if (this.step(sp, dt) < 0.3) { this.target = null; this.wait = 1; }
+        } else if (this.t > this.wait) {
+          const a = rand(0, TAU), r = rand(0.8, 2.6);
+          this.target = new THREE.Vector3(this.home.x + Math.cos(a) * r, 0, this.home.z + Math.sin(a) * r);
+          this.t = 0;
+        }
+        break;
+      case 'windup':
+        st = Math.min(1, this.t / 0.85);
+        if (st < 0.7) this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 4.5);
+        if ((this.dustT -= dt) <= 0) { this.dustT = 0.12; ctx.fx.burst('dust', this.pos.x - Math.sin(this.facing) * 0.5, this.pos.y + 0.1, this.pos.z - Math.cos(this.facing) * 0.5, 1, { color: 0xcbb99a, speed: 1.2, up: 0.5, size: 0.35 }); }
+        if (st >= 1) { this.dir.set(Math.sin(this.facing), Math.cos(this.facing)); this.struck = false; this.set('charge'); ctx.sfx('beetleCharge', this.pos); }
+        break;
+      case 'charge': {
+        sp = Math.min(8.6, 3 + this.t * 24);
+        const made = this.step(sp, dt);
+        if ((this.dustT -= dt) <= 0) { this.dustT = 0.05; ctx.fx.burst('dust', this.pos.x, this.pos.y + 0.1, this.pos.z, 1, { color: 0xcbb99a, speed: 0.8, up: 0.6, size: 0.42 }); }
+        if (!this.struck && d < 0.95 && (dx * this.dir.x + dz * this.dir.y) > -0.2) { this.struck = true; if (ctx.damagePlayer(1, this.pos.x, this.pos.z, 9)) { this.set('rest'); break; } }
+        if (this.t > 0.1 && made < 0.45) {
+          this.set('dazed');
+          ctx.sfx('beetleCrash', this.pos);
+          if (d < 14) ctx.cam.shake(0.32);
+          const hx = this.pos.x + this.dir.x * 0.6, hz = this.pos.z + this.dir.y * 0.6;
+          ctx.fx.burst('shard', hx, this.pos.y + 0.5, hz, 9, { color: 0xb8b2a4, speed: 3.4, up: 3.6, size: 0.12, ground: this.pos.y });
+          ctx.fx.burst('dust', hx, this.pos.y + 0.3, hz, 8, { color: 0xd4cbb8, speed: 2, up: 1, size: 0.55 });
+        } else if (this.t > 1.25) this.set('rest');
+        break;
+      }
+      case 'rest': anim = 'idle'; if (this.t > 1.0) { this.set('idle'); this.wait = rand(0.15, 0.5); } break;
+      case 'dazed':
+        if (this.t > 3.1) this.set('recover');
+        else if (Math.random() < dt * 5) ctx.fx.burst('spark', this.pos.x + rand(-0.4, 0.4), this.pos.y + 0.95, this.pos.z + rand(-0.4, 0.4), 1, { color: 0xfff0a8, speed: 0.5, up: 0.7, size: 0.1 });
+        break;
+      case 'recover': st = Math.min(1, this.t / 0.55); if (st >= 1) { this.set('idle'); this.wait = 0.5; } break;
+      case 'hurt': st = Math.min(1, this.t / 0.35); if (st >= 1) { this.set('idle'); this.wait = 0.35; } break;
+      case 'die':
+        st = Math.min(1, this.t / 1.0);
+        if (this.t >= 1.25) {
+          this.gone = true;
+          ctx.root.remove(this.cr.group);
+          ctx.fx.burst('shard', this.pos.x, this.pos.y + 0.4, this.pos.z, 16, { color: 0xb8b2a4, speed: 3, up: 4, size: 0.15, ground: this.pos.y });
+          ctx.fx.burst('dust', this.pos.x, this.pos.y + 0.3, this.pos.z, 9, { color: 0xcfc6b4, speed: 1.6, up: 0.8, size: 0.6 });
+          ctx.drop('ore', this.pos.x, this.pos.y + 0.5, this.pos.z);
+          ctx.drop('dew', this.pos.x, this.pos.y + 0.5, this.pos.z, 2);
+        }
+        break;
+    }
+    this.kb.multiplyScalar(Math.exp(-9 * dt));
+    if (Math.abs(this.kb.x) + Math.abs(this.kb.y) > 0.05) ctx.physics.move(this.pos, 0.46, this.kb.x * dt, this.kb.y * dt, this.dyn);
+    this.pos.y = heightAt(this.pos.x, this.pos.z);
+    this.dyn.c.x = this.pos.x; this.dyn.c.z = this.pos.z;
+    this.place();
+    if (d < 34) this.cr.update({ dt, time: this.time, speed: sp, state: anim, stateT: st });
+  }
+  hit(dmg: number, fromX: number, fromZ: number) {
+    if (this.state === 'die') return false;
+    const { ctx } = this;
+    const dx = fromX - this.pos.x, dz = fromZ - this.pos.z, l = Math.hypot(dx, dz) || 1;
+    const front = (dx * Math.sin(this.facing) + dz * Math.cos(this.facing)) / l;
+    if (!this.open && front > -0.15) {
+      ctx.sfx('hitStone', this.pos, 0.85, 1.25);
+      ctx.fx.burst('spark', this.pos.x + (dx / l) * 0.5, this.pos.y + 0.5, this.pos.z + (dz / l) * 0.5, 7, { color: 0xffe2a0, speed: 3.4, up: 2 });
+      return false;
+    }
+    this.hp -= dmg;
+    this.flash = 1;
+    ctx.fx.burst('shard', this.pos.x, this.pos.y + 0.5, this.pos.z, 5, { color: 0xb8b2a4, speed: 2.6, up: 2.6, size: 0.1, ground: this.pos.y });
+    if (this.hp <= 0) { this.set('die'); ctx.sfx('beetleCrash', this.pos, 0.7, 1.2); ctx.sfx('enemyDie', this.pos, 0.9, 0.7); ctx.physics.removeDynamic(this.dyn); }
+    else if (!this.open) { this.set('hurt'); this.kb.set((-dx / l) * 5, (-dz / l) * 5); }
+    return true;
+  }
+}
+
 export class Guardian extends Foe {
   maxHp = 10;
   onDeath: () => void = () => {};
@@ -462,6 +587,7 @@ export class Guardian extends Foe {
     this.place();
     this.cr.update({ dt: 0.016, time: 0, speed: 0, state: 'dormant', stateT: 0 });
   }
+  release() { this.ctx.physics.removeDynamic(this.dyn); }
   get dormant() { return this.state === 'dormant'; }
   get vulnerable() { return this.state === 'stagger' || this.state === 'recover'; }
   wake() {
@@ -617,20 +743,33 @@ export class Enemies {
     this.list.push(f);
     return f;
   }
+  beetle(x: number, z: number): Beetle {
+    const f = new Beetle(this.ctx, x, z);
+    this.list.push(f);
+    return f;
+  }
+  /** take a foe out of the world without a fight (loading a saved journey) */
+  banish(f: Foe) {
+    f.gone = true;
+    f.state = 'die';
+    this.ctx.root.remove(f.cr.group);
+    if (f instanceof Guardian) f.release();
+  }
   addGuardian(pos: THREE.Vector3): Guardian {
     const g = new Guardian(this.ctx, pos);
     this.guardian = g;
     this.list.push(g);
     return g;
   }
-  swing(s: Swing): { hits: number; clang: boolean } {
+  /** `seen` lets a projectile keep its own list of foes already struck */
+  swing(s: Swing, seen?: Set<Foe>): { hits: number; clang: boolean } {
     let hits = 0, clang = false;
     for (const f of this.list) {
-      if (f.gone || f.lastSwing === s.id) continue;
+      if (f.gone || (seen ? seen.has(f) : f.lastSwing === s.id)) continue;
       if (!inArc(s.x, s.z, s.fx, s.fz, s.reach, s.cosArc, f.pos.x, f.pos.z, f.radius)) continue;
-      f.lastSwing = s.id;
+      if (seen) seen.add(f); else f.lastSwing = s.id;
       if (f.hit(s.power, s.x, s.z)) hits++;
-      else if (f instanceof Guardian && !f.dormant) clang = true;
+      else if ((f instanceof Guardian && !f.dormant) || (f instanceof Beetle && f.alive)) clang = true;
     }
     return { hits, clang };
   }

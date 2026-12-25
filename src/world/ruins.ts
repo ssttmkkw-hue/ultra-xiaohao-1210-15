@@ -1136,6 +1136,102 @@ export function buildBrazier(): Built {
   };
 }
 
+// ---------------------------------------------------------------- echo stones & standing stones
+
+/**
+ * Echo stone: a small hoop of weathered stone with a jade chime disc hung inside it (≈1.15 m tall).
+ * userData.setLit(0..1) wakes the glyph and the disc's rim; userData.swing(angle) tilts the disc on its cord.
+ */
+export function buildEchoStone(seed: number): Built {
+  const rng = new Rng(seed * 137 + 71);
+  const M = mats();
+  const b = new Batch();
+  put(b, RS().mossy, block(1.0, 0.2, 0.56, rng, { chips: 2, chipSize: 0.12 }), M4(0, 0.08, 0), 0, 0.2, 0.55);
+  // hoop: seven voussoirs following a slightly tall ellipse
+  const N = 7;
+  for (let i = 0; i < N; i++) {
+    const a = lerp(-1.42, 1.42, i / (N - 1));
+    const key = i === 3 ? 1.16 : 1;
+    const g = block(0.27 * key, 0.2 * key, (0.22 + (i % 2) * 0.02) * key, rng, { chips: rng.int(0, 1), chipSize: 0.06, tint: stoneTint(rng, 1.03) });
+    put(b, i === 3 ? RS().mossy : RS().stone, g, M4(Math.sin(a) * 0.46, 0.66 + Math.cos(a) * 0.72, -0.04, 0, 1, 0, -a), 0.1, 0.4, 0.62);
+  }
+  for (const s of [-1, 1]) put(b, RS().stone, block(0.24, 0.52, 0.24, rng, { chips: 1, chipSize: 0.08 }), M4(s * 0.46, 0.43, -0.04), 0.1, 0.35, 0.58);
+  mossPad(b, rng, 0.36 * rng.sign(), 0.17, 0.2, 0.12);
+  if (seed % 2) ivy(b, rng, V3(0.5, 0.55, 0.06), V3(0, 0, 1), V3(0, 1, 0), V3(1, 0, 0), 0.24, 0.6, 7, 0.16);
+  const group = finish(b, 'echoStone');
+
+  // the disc hangs from a pivot so it can swing when struck
+  const pivot = new THREE.Group();
+  pivot.position.set(0, 1.24, 0.03);
+  const disc = new THREE.Group();
+  const jade = surfMat({ tex: textures().ruin, scale: 1.6, rough: 0.42, roughVar: 0.3, bump: 0.7, envIntensity: 0.9, emissive: PAL.rune, emissiveIntensity: 0 });
+  const prof = lathe([[0.05, -0.022], [0.17, -0.034], [0.26, -0.03], [0.285, 0], [0.26, 0.03], [0.17, 0.034], [0.05, 0.022], [0.05, -0.022]], 28, 0.004, seed);
+  prof.rotateX(Math.PI / 2);
+  paint(prof, (p, _n, o) => {
+    const r = Math.hypot(p.x, p.y);
+    o.set(0x7fb8a2).lerp(new THREE.Color(0x4a8c80), clamp(fbm2(p.x * 9 + seed, p.y * 9, 2, 5) * 1.6 - 0.4)).multiplyScalar(r > 0.245 ? 1.9 : 1.45);
+  });
+  const db = new Batch();
+  db.add(jade, prof);
+  const cord = tube([V3(0, 0.05, 0), V3(0.004, -0.16, 0), V3(0, -0.36, 0)], [0.012, 0.011, 0.012], { radial: 5 });
+  paint(cord, 0xb0563e);
+  db.add(M.cloth, cord);
+  disc.add(...db.build({ name: 'echoDisc' }).children.slice());
+  const rune = litRune(0);
+  for (const s of [1, -1]) {
+    const q = new THREE.Mesh(runeQuad(seed % 4, 0.32), rune);
+    q.position.set(0, -0.62, s * 0.036);
+    if (s < 0) q.rotation.y = Math.PI;
+    q.renderOrder = 2;
+    disc.add(q);
+  }
+  (disc.children[0] as THREE.Mesh).position.y = -0.62;
+  pivot.add(disc);
+  group.add(pivot);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures().particle, color: PAL.rune, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  halo.position.set(0, 0.65, 0.1);
+  halo.scale.setScalar(1.5);
+  halo.renderOrder = 3;
+  group.add(halo);
+  group.userData.setLit = (t: number) => {
+    const k = clamp(t);
+    rune.emissiveIntensity = k * 3.6;
+    jade.emissiveIntensity = k * 0.2;
+    (halo.material as THREE.SpriteMaterial).opacity = k * 0.24;
+    halo.visible = k > 0.01;
+  };
+  group.userData.setLit(0);
+  group.userData.swing = (a: number) => { pivot.rotation.x = a; };
+  return { group, colliders: [box(0, 0, 0.5, 0.24)], anchors: { disc: V3(0, 0.65, 0) }, footprint: { hw: 0.5, hd: 0.28 } };
+}
+
+/** Rough standing stone for the old hill circle: one tall leaning slab with a worn glyph and a mossy crown. */
+export function buildMenhir(seed: number, H = 1.9): Built {
+  const rng = new Rng(seed * 313 + 9);
+  const b = new Batch();
+  const w = rng.range(0.62, 0.86), d = rng.range(0.36, 0.48);
+  const g = softBox(w, H, d, 0.09, 4);
+  taper(g, -H / 2, H / 2, 1.1, rng.range(0.62, 0.78));
+  {
+    const pos = g.attributes.position, lean = rng.range(-0.16, 0.16);
+    for (let i = 0; i < pos.count; i++) if (pos.getY(i) > H * 0.32) pos.setY(i, pos.getY(i) + (pos.getX(i) / w) * lean * 1.6);
+    g.computeVertexNormals();
+  }
+  warp(g, 0.09, 0.8, seed);
+  wobble(g, 0.03, 2.2, seed + 3);
+  chisel(g, rng, 5, 0.16);
+  paint(g, stoneTint(rng, 1.0));
+  const lx = rng.range(-0.05, 0.05), lz = rng.range(-0.07, 0.04);
+  put(b, RS().mossy, g, M4(0, H / 2 - 0.12, 0, 0, 1, lz, lx), 0, 0.5, 0.5);
+  put(b, decoRune(), runeQuad(seed % 4, 0.34), M4(0, H * 0.62, d * 0.5 + 0.05, 0, 1, lz - 0.02, lx));
+  for (let i = 0; i < 3; i++) {
+    const a = rng.range(0, TAU), s = rng.range(0.16, 0.3);
+    put(b, RS().mossy, block(s * 1.3, s * 0.8, s, rng, { chips: 1, chipSize: 0.06 }), M4(Math.sin(a) * w * 0.7, s * 0.25, Math.cos(a) * w * 0.6, a, 1, 0.1, 0.1), 0, 0.2, 0.55);
+  }
+  mossPad(b, rng, w * 0.4, 0.05, d * 0.7, 0.2);
+  return { group: finish(b, 'menhir'), colliders: [box(0, 0, w * 0.55, d * 0.6)], footprint: { hw: w * 0.6, hd: d * 0.7 } };
+}
+
 // ---------------------------------------------------------------- forest guardian statue
 
 export function buildStatue(seed: number): Built {
@@ -1575,6 +1671,8 @@ function courtShowcase(awake = 0): Built {
 }
 
 export const DEV: Record<string, () => THREE.Object3D | Built> = {
+  echo: () => { const g = new THREE.Group(); [1, 2, 3, 4].forEach((k) => { const e = buildEchoStone(k).group; e.position.x = (k - 2.5) * 1.5; e.userData.setLit(k > 2 ? 1 : 0); g.add(e); }); return g; },
+  menhirs: () => { const g = new THREE.Group(); [1, 2, 3, 4, 5].forEach((k) => { const e = buildMenhir(k, 1.4 + k * 0.2).group; e.position.x = (k - 3) * 1.4; g.add(e); }); return g; },
   column: () => buildColumn(3.6, false, 1),
   columnBroken: () => buildColumn(3.6, true, 2),
   arch: () => buildArch(2.2, 3.4, 1),

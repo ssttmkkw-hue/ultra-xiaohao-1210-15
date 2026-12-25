@@ -244,6 +244,7 @@ export class PostFX {
     fade: 0,
   };
   focus = 30;
+  hazeColor = new THREE.Color(0.75, 0.82, 0.9);
   quality: PostQuality;
   private renderer: THREE.WebGLRenderer;
   private sceneRT!: THREE.WebGLRenderTarget;
@@ -292,7 +293,7 @@ export class PostFX {
       uAO: { value: 1 }, uBloom: { value: 0.2 }, uExposure: { value: 1 }, uDof: { value: 8 }, uFocus: { value: 30 }, uFocusRange: { value: 4 },
       uSaturation: { value: 1.1 }, uContrast: { value: 1.05 }, uVignette: { value: 0.3 }, uGrain: { value: 0.02 }, uCloud: { value: 0.5 }, uHaze: { value: 0.2 },
       uFade: { value: 0 }, uWarmth: { value: 0 }, uTilt: { value: 1.5 },
-      uAOTint: { value: new THREE.Color(0.36, 0.36, 0.5) }, uHazeColor: { value: new THREE.Color(0.75, 0.82, 0.9) },
+      uAOTint: { value: new THREE.Color(0.36, 0.36, 0.5) }, uHazeColor: { value: this.hazeColor },
       uShadowTint: { value: new THREE.Color(0.9, 0.97, 1.1) }, uHighTint: { value: new THREE.Color(1.03, 1.0, 0.94) },
       uFadeColor: { value: new THREE.Color(0.04, 0.05, 0.05) },
       uUseAO: { value: 1 }, uUseDof: { value: 1 },

@@ -49,6 +49,9 @@ export class Player {
   swingId = 0;
   wade = 0;
   pushing = 0;
+  /** pose held while under scripted control (fishing, sitting) */
+  pose: Anim | null = null;
+  poseT = 0;
   speed = 0;
   private buffered = false;
   private rollCd = 0;
@@ -250,6 +253,7 @@ export class Player {
       this.turnRate = step / Math.max(dt, 1e-4);
     }
     if (this.pushing > 0.3 && this.state === 'free') { anim = 'push'; animT = 0.5; }
+    if (this.pose && this.state === 'free') { anim = this.pose; animT = this.poseT; }
     this.lastAnim = anim; this.lastAnimT = animT;
     this.sync(dt, maxSpeed);
   }

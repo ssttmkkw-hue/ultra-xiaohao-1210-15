@@ -43,7 +43,7 @@ export class Particles {
     sg.setAttribute('iUv', new THREE.InstancedBufferAttribute(this.sUv, 4).setUsage(THREE.DynamicDrawUsage));
     const T = textures();
     this.solid = new THREE.Mesh(sg, new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: T.plants } },
+      uniforms: { tMap: { value: T.plants }, uDayTint: G.uDayTint },
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
 attribute vec4 iPos; attribute vec4 iRot; attribute vec4 iCol; attribute vec4 iUv;
@@ -57,18 +57,18 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }`,
       fragmentShader: /* glsl */ `
-uniform sampler2D tMap; varying vec2 vUv; varying vec4 vCol;
+uniform sampler2D tMap; uniform vec3 uDayTint; varying vec2 vUv; varying vec4 vCol;
 void main() {
   vec4 t = vCol.a > 1.5 ? vec4(1.0, 1.0, 1.0, step(abs(vUv.x - 0.5) + abs(vUv.y - 0.5) * 0.8, 0.42)) : texture2D(tMap, vUv);
   if (t.a < 0.4) discard;
-  gl_FragColor = vec4(t.rgb * vCol.rgb, 1.0);
+  gl_FragColor = vec4(t.rgb * vCol.rgb * uDayTint, 1.0);
 }`,
     }));
     const fg = (this.softGeo = quad());
     fg.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.fPos, 4).setUsage(THREE.DynamicDrawUsage));
     fg.setAttribute('iCol', new THREE.InstancedBufferAttribute(this.fCol, 4).setUsage(THREE.DynamicDrawUsage));
     this.soft = new THREE.Mesh(fg, new THREE.ShaderMaterial({
-      uniforms: { tMap: { value: T.particle } },
+      uniforms: { tMap: { value: T.particle }, uDayTint: G.uDayTint },
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: /* glsl */ `
 attribute vec4 iPos; attribute vec4 iCol; varying vec2 vUv; varying vec4 vCol;
@@ -80,8 +80,8 @@ void main() {
 }`,
       // premultiplied: a = 1 → normal blend (dust), a = 0 → additive (sparks, glows)
       fragmentShader: /* glsl */ `
-uniform sampler2D tMap; varying vec2 vUv; varying vec4 vCol;
-void main() { float a = texture2D(tMap, vUv).a; gl_FragColor = vec4(vCol.rgb * a, a * vCol.a); }`,
+uniform sampler2D tMap; uniform vec3 uDayTint; varying vec2 vUv; varying vec4 vCol;
+void main() { float a = texture2D(tMap, vUv).a; gl_FragColor = vec4(vCol.rgb * mix(vec3(1.0), uDayTint, vCol.a) * a, a * vCol.a); }`,
     }));
     for (const m of [this.solid, this.soft]) { m.frustumCulled = false; this.group.add(m); }
     this.solid.renderOrder = 3;

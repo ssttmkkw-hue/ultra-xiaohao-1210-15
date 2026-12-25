@@ -41,39 +41,39 @@ export class Creature {
 
 // ---------------------------------------------------------------- helpers
 
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const TAU = Math.PI * 2;
-const ease = (t: number) => t * t * (3 - 2 * t);
-const sat = (t: number) => clamp(t, 0, 1);
+export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+export const TAU = Math.PI * 2;
+export const ease = (t: number) => t * t * (3 - 2 * t);
+export const sat = (t: number) => clamp(t, 0, 1);
 /** frame-rate independent damping factor */
-const kd = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+export const kd = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 /** 0→1→0 bump over [a,b] */
-const bump = (t: number, a: number, b: number) => (t <= a || t >= b ? 0 : Math.sin(((t - a) / (b - a)) * Math.PI));
+export const bump = (t: number, a: number, b: number) => (t <= a || t >= b ? 0 : Math.sin(((t - a) / (b - a)) * Math.PI));
 /** remap t from [a,b] to 0..1 clamped */
-const seg = (t: number, a: number, b: number) => sat((t - a) / (b - a));
+export const seg = (t: number, a: number, b: number) => sat((t - a) / (b - a));
 
-function rotTo(o: THREE.Object3D, x: number, y: number, z: number, a: number) {
+export function rotTo(o: THREE.Object3D, x: number, y: number, z: number, a: number) {
   o.rotation.x += (x - o.rotation.x) * a;
   o.rotation.y += (y - o.rotation.y) * a;
   o.rotation.z += (z - o.rotation.z) * a;
 }
-function posTo(o: THREE.Object3D, dx: number, dy: number, dz: number, a: number) {
+export function posTo(o: THREE.Object3D, dx: number, dy: number, dz: number, a: number) {
   const r = o.userData.rest as THREE.Vector3;
   o.position.x += (r.x + dx - o.position.x) * a;
   o.position.y += (r.y + dy - o.position.y) * a;
   o.position.z += (r.z + dz - o.position.z) * a;
 }
-function sclTo(o: THREE.Object3D, x: number, y: number, z: number, a: number) {
+export function sclTo(o: THREE.Object3D, x: number, y: number, z: number, a: number) {
   o.scale.x += (x - o.scale.x) * a;
   o.scale.y += (y - o.scale.y) * a;
   o.scale.z += (z - o.scale.z) * a;
 }
 
 /** Colour scaled up a little: the felt detail texture multiplies albedo by ≈0.7. */
-const C = (hex: number, k = 1.2) => new THREE.Color(hex).multiplyScalar(k);
+export const C = (hex: number, k = 1.2) => new THREE.Color(hex).multiplyScalar(k);
 const _c = new THREE.Color();
 
-function sculpt(g: THREE.BufferGeometry, fn: (p: THREE.Vector3) => void): THREE.BufferGeometry {
+export function sculpt(g: THREE.BufferGeometry, fn: (p: THREE.Vector3) => void): THREE.BufferGeometry {
   const pos = g.attributes.position;
   const p = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
@@ -85,7 +85,7 @@ function sculpt(g: THREE.BufferGeometry, fn: (p: THREE.Vector3) => void): THREE.
   return g;
 }
 /** lathe with the seam welded (the shared helper keeps UV-split seam vertices, which shows as a crease once sculpted) */
-function lathe(profile: Array<[number, number]>, segs = 16, wob = 0, seed = 0): THREE.BufferGeometry {
+export function lathe(profile: Array<[number, number]>, segs = 16, wob = 0, seed = 0): THREE.BufferGeometry {
   const g = rawLathe(profile, segs);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
@@ -94,10 +94,10 @@ function lathe(profile: Array<[number, number]>, segs = 16, wob = 0, seed = 0): 
   if (wob > 0) wobble(out, wob, 1.5, seed);
   return out;
 }
-const ball = (r: number, detail = 2, sx = 1, sy = 1, sz = 1) => blob(r, detail, sx, sy, sz);
-const at = xform;
+export const ball = (r: number, detail = 2, sx = 1, sy = 1, sz = 1) => blob(r, detail, sx, sy, sz);
+export const at = xform;
 /** limb through points with radii, capped */
-const limb = (pts: Array<[number, number, number]>, radii: number[], radial = 6) =>
+export const limb = (pts: Array<[number, number, number]>, radii: number[], radial = 6) =>
   tube(pts.map((p) => V(p[0], p[1], p[2])), radii, { radial, capStart: true, capEnd: true });
 /** cone pointing +Y with base at origin */
 function cone(r: number, h: number, segs = 6): THREE.BufferGeometry {
@@ -126,7 +126,7 @@ function feather(len: number, wid: number, curve = 0.2, segs = 4, baseW = 0.45):
   return g;
 }
 /** vertical gradient paint with optional extra per-vertex tweak */
-function grad(g: THREE.BufferGeometry, lo: THREE.Color, hi: THREE.Color, y0: number, y1: number, extra?: (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color) => void) {
+export function grad(g: THREE.BufferGeometry, lo: THREE.Color, hi: THREE.Color, y0: number, y1: number, extra?: (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color) => void) {
   g.computeVertexNormals();
   return paint(g, (p, n, c) => {
     c.copy(lo).lerp(hi, smoothstep(y0, y1, p.y));
@@ -134,12 +134,12 @@ function grad(g: THREE.BufferGeometry, lo: THREE.Color, hi: THREE.Color, y0: num
     extra?.(p, n, c);
   });
 }
-const solid = (g: THREE.BufferGeometry, col: THREE.Color) => paint(g, col);
+export const solid = (g: THREE.BufferGeometry, col: THREE.Color) => paint(g, col);
 
 type SkinFn = (p: THREE.Vector3) => [number, number, number];
 
 /** Tiny rigid-skinning rig builder. Bones are declared in model space (bind pose, facing +Z). */
-class Rig {
+export class Rig {
   root = new THREE.Group();
   bones: THREE.Bone[] = [];
   b: Record<string, THREE.Bone> = {};
@@ -1101,7 +1101,7 @@ export function createBird(variant = 0): Creature {
 
 // ================================================================ enemies
 
-const glowMat = (hex: number, intensity: number) =>
+export const glowMat = (hex: number, intensity: number) =>
   new THREE.MeshStandardMaterial({ color: 0x120c06, emissive: hex, emissiveIntensity: intensity, roughness: 0.6 });
 
 /** leaf-atlas card as foliage/moss tuft. Call before the final placement transform. */
@@ -1914,7 +1914,7 @@ export function createGuardian(): Creature {
 }
 
 // ---------------------------------------------------------------- dev previews
-type Seq = Array<[state: string, dur: number, speed?: number, oneShot?: boolean]>;
+export type Seq = Array<[state: string, dur: number, speed?: number, oneShot?: boolean]>;
 /** drives a creature through a looping sequence of states from the viewer clock */
 function demo(c: Creature, seq: Seq, offset = 0): THREE.Group {
   const total = seq.reduce((s, e) => s + e[1], 0);
@@ -1943,7 +1943,7 @@ function lineup(items: Array<() => THREE.Object3D>, spacing: number, cols = 99):
   return g;
 }
 /** n copies of one creature, each at a different point of the sequence (one screenshot shows every pose) */
-const poses = (mk: () => Creature, seq: Seq, spacing: number, cols = 99) => () => {
+export const poses = (mk: () => Creature, seq: Seq, spacing: number, cols = 99) => () => {
   let acc = 0;
   return lineup(seq.map((e) => { const off = acc + e[1] * 0.5; acc += e[1]; return () => demo(mk(), seq, off); }), spacing, cols);
 };
