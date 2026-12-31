@@ -7,11 +7,12 @@
 //   SUNLIT FOREST        statue clearing        pool (24,-16)
 //   ancient tree (-27,-5)        ↘ shortcut             stream │   EAST MEADOW (36,6)
 //   hidden grove (-39,22)   VILLAGE plaza (0,16) ── bridge (22.5,12.5)
+//   (north-east plateau: WINDCHIME BLUFF (38,-34), up a ramp from the meadow at (36,-14))
 //                           mill (14,25)                 LAKE (28,34) + island
 //   south (+z)              south road (start 0,40)
 //
 import * as THREE from 'three';
-import { COLLECT, ELITES, SEQUENCES, WAYSTONES } from '../content/places';
+import { ALIGNS, COLLECT, ELITES, GLIDES, SEQUENCES, WAYSTONES } from '../content/places';
 import { fbm2, vnoise2, ridged2, clamp, lerp, smoothstep } from '../core/noise';
 
 export const SIZE = 128;
@@ -484,8 +485,9 @@ export function lakeDistance(x: number, z: number): number {
   return lakeSdf(x, z);
 }
 
-export type Zone = 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream' | 'marsh';
+export type Zone = 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream' | 'marsh' | 'bluff';
 export function zoneAt(x: number, z: number): Zone {
+  if (x > BLUFF_WEST && (isPlateau(x, z) || (z < -18 && rampDistance(x, z).d < 3.4))) return 'bluff';
   if (isPlateau(x, z)) return 'ruins';
   if (marshAt(x, z) < 1.4) return 'marsh';
   if (lakeSdf(x, z) < 6) return 'lake';
@@ -516,6 +518,8 @@ const CLEARED: Array<[number, number, number, number, number]> = [
   [SITES.camp.x, SITES.camp.y, 3.6, 9.5, 5], [SITES.circle.x, SITES.circle.y, 4.4, 6.4, 1.2], [SITES.ring.x, SITES.ring.y, 3.6, 8, 3],
   // the marsh: one large clearing, so the water is never hidden by crowns
   [-26, 38, 8.6, 12.5, 2.6], [-32.5, 38.5, 4.6, 9, 2.6], [-19.5, 38, 6, 10, 2.6], [-13.8, 38.2, 3.6, 6.5, 2.6], [-17.5, 44.5, 1, 7.5, 3],
+  // the bluff and the ramp that leads up to it
+  [38, -34.5, 9.2, 11.5, 2.6], [31.5, -34, 5, 8, 2.6], [45, -35, 5, 7.5, 2.6], [36.8, -26, 5, 8, 2.6], [36.2, -20.6, 4.4, 6.5, 2.6], [36, -15.6, 2.4, 5, 2.4],
   ...ECHO_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 1.5, 6.0, 4.2]),
   ...CHICK_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 0.8, 5.2, 3.8]),
   // content sites keep themselves readable: an arena without crowns for named foes, a gap around waystones and quest objects
@@ -559,12 +563,55 @@ export function carveMarsh() {
   }
 }
 
+// ---------------------------------------------------------------- windchime bluff
+/** Open top of the north-eastern plateau. x, z = centre, rx / rz = half axes. */
+export const BLUFF = { x: 38, z: -34.8, rx: 10.5, rz: 8.4, y: 4.5 };
+/** the plateau east of this line belongs to the bluff; the upper stream keeps it apart from the ruins */
+export const BLUFF_WEST = 26.5;
+/** the way up from the meadow: x, z, share of the climb */
+export const BLUFF_RAMP: Array<[number, number, number]> = [[36.0, -13.4, 0], [35.7, -16.4, 0.14], [36.0, -19.6, 0.42], [36.7, -22.8, 0.74], [37.3, -26, 1], [37.8, -29, 1]];
+export function bluffAt(x: number, z: number): number {
+  return Math.hypot((x - BLUFF.x) / BLUFF.rx, (z - BLUFF.z) / BLUFF.rz) + (fbm2(x * 0.18 + 5, z * 0.18, 3, 83) - 0.5) * 0.3;
+}
+function rampDistance(x: number, z: number): { d: number; k: number } {
+  let d = 1e9, k = 0;
+  for (let i = 1; i < BLUFF_RAMP.length; i++) {
+    const [ax, az, ak] = BLUFF_RAMP[i - 1], [bx, bz, bk] = BLUFF_RAMP[i];
+    const t = clamp(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)), e = Math.hypot(x - lerp(ax, bx, t), z - lerp(az, bz, t));
+    if (e < d) { d = e; k = lerp(ak, bk, t); }
+  }
+  return { d, k };
+}
+/** Levels the top and cuts the ramp. Same order rule as carveMarsh: after the scatter, before terrain and grass. */
+export function carveBluff() {
+  build();
+  const foot = heightAt(BLUFF_RAMP[0][0], BLUFF_RAMP[0][1]);
+  for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
+    const x = -HALF + i * HRES, z = -HALF + j * HRES, idx = j * HN + i;
+    if (x < BLUFF_WEST + 1 || x > 54 || z > -9 || z < -52) continue;
+    const top = smoothstep(1.35, 0.85, bluffAt(x, z)) * smoothstep(0.6, 2.8, cliffZ(x) - z);
+    H[idx] = lerp(H[idx], BLUFF.y + (H[idx] - PLATEAU) * 0.3 + (fbm2(x * 0.2, z * 0.2, 2, 85) - 0.5) * 0.35, top);
+    for (const g of GLIDES) H[idx] = lerp(H[idx], BLUFF.y + 0.12, smoothstep(3.1, 2.0, Math.hypot(x - g.at[0], z - g.at[1])));
+    const { d, k } = rampDistance(x, z);
+    if (d < 4.4) H[idx] = lerp(H[idx], lerp(foot, BLUFF.y, k), smoothstep(4.2, 1.7, d) * (z > -13.4 ? smoothstep(-10.4, -13.4, z) : 1));
+  }
+  for (let j = 0; j < CN; j++) for (let i = 0; i < CN; i++) {
+    const x = -HALF + (i + 0.5) * CRES, z = -HALF + (j + 0.5) * CRES;
+    if (x < BLUFF_WEST || z > -12 || z < -52) continue;
+    fForest[j * CN + i] *= Math.min(smoothstep(0.9, 1.4, bluffAt(x, z)), smoothstep(2.4, 5, rampDistance(x, z).d)) * 0.9 + 0.1;
+  }
+}
+
 /** Trodden earth at the later sites. Call after the nature scatter (which reads the path map) and before the terrain is baked. */
 export function wearSites() {
   build();
   const wear: Array<[number, number, number, number]> = [
     [SITES.camp.x, SITES.camp.y, 1.7, 0.95], [SITES.camp.x - 1.6, SITES.camp.y - 0.2, 0.9, 0.7], [SITES.circle.x, SITES.circle.y + 0.4, 2.0, 0.62], [SITES.ring.x, SITES.ring.y, 1.0, 0.45],
     [MARSH.x + 11, MARSH.z - 0.6, 1.8, 0.7],
+    // up the ramp to the bluff, and the worn ground around its vanes
+    ...Array.from({ length: 16 }, (_, i): [number, number, number, number] => { const k = (i / 15) * (BLUFF_RAMP.length - 1), a = Math.min(BLUFF_RAMP.length - 2, Math.floor(k)); return [lerp(BLUFF_RAMP[a][0], BLUFF_RAMP[a + 1][0], k - a), lerp(BLUFF_RAMP[a][1], BLUFF_RAMP[a + 1][1], k - a), 0.95, 0.75]; }),
+    [36.2, -11.6, 0.8, 0.6], [35.8, -9.8, 0.7, 0.5], [33.8, -29.0, 1.5, 0.7], [38.4, -34.8, 2.2, 0.4], ...GLIDES.map((g): [number, number, number, number] => [g.at[0], g.at[1], 1.7, 0.95]),
+    ...Object.values(ALIGNS).flatMap((v) => v.nodes).map((n): [number, number, number, number] => [n.at[0], n.at[1], 0.9, 0.6]),
     // the trodden way in from the south road
     ...[[-1.6, 38.6], [-3.2, 39.3], [-4.9, 39.6], [-6.6, 39.5], [-8.3, 39.2], [-10.0, 38.8], [-11.6, 38.4]].map(([x, z]): [number, number, number, number] => [x, z, 0.75, 0.62]),
   ];

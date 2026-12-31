@@ -4,13 +4,14 @@ import { Stage, QUALITY, QualityName } from '../render/stage';
 import { textures } from '../art/textures';
 import { mats, G } from '../art/materials';
 import { PAL } from '../art/style';
-import { SPOT, carveMarsh, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, marshAt, wearSites, WATER } from '../world/layout';
+import { SPOT, carveBluff, carveMarsh, BLUFF_WEST, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, marshAt, wearSites, WATER } from '../world/layout';
 import { buildTerrain } from '../world/terrain';
 import { Grass } from '../world/grass';
 import { buildNature } from '../world/nature';
 import { buildWater, buildWaterfall, addRipple } from '../world/water';
 import { buildWorld, World } from '../world/world';
 import { buildMarsh } from '../world/marsh';
+import { buildBluff } from '../world/bluff';
 import { buildButterflies, buildFallingLeaves, buildMotes, buildPuffs, buildSunShafts, buildFish, PuffSource } from '../world/life';
 import { Physics, DynCollider } from './physics';
 import { Input } from './input';
@@ -29,14 +30,10 @@ import { TIME_NAMES } from './content';
 import { Rpg, RpgSave } from './rpg';
 import { NPCS } from '../content/places';
 import { ITEMS } from '../content/items';
+import { AREAS, OBJECTIVES, RUNES } from '../content/story';
+import type { FlagId } from '../content/types';
 
-const RUNE_NAMES = ['林之符', '水之符', '石之符'];
-const RUNE_DESC = ['古树守护的翠绿符文，带着新叶的气息。', '沉睡在湖心小岛的湛蓝符文，冰凉如晨露。', '遗迹机关守护的琥珀符文，沉稳而温热。'];
-const AREA: Record<Zone, [string, string] | null> = {
-  village: ['苔溪村', 'Mossbrook Village'], forest: ['向阳林', 'Sunlit Woods'], lake: ['镜湖', 'Mirror Lake'],
-  ruins: ['心泉遗迹', 'Heartspring Ruins'], meadow: ['花甸', 'Blossom Meadow'], stream: null, marsh: ['萤沼', 'Firefly Marsh'],
-};
-const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', lake: 'lake', ruins: 'ruins', meadow: 'village', stream: 'village', marsh: 'lake' };
+const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', lake: 'lake', ruins: 'ruins', meadow: 'village', stream: 'village', marsh: 'lake', bluff: 'lake' };
 
 const SAVE_KEY = 'mossbrook.save';
 interface SaveData {
@@ -134,8 +131,10 @@ export class Game {
     stage.scene.add(nature.group);
     this.physics.addStatics(nature.colliders);
     carveMarsh();
+    carveBluff();
     wearSites();
     buildMarsh(this.world, this.physics);
+    buildBluff(this.world, this.physics);
     ui.setLoading(0.62);
     await nextFrame();
     stage.scene.add(buildTerrain());
@@ -202,10 +201,10 @@ export class Game {
     this.populate();
     this.extras = new Extras(this);
     this.rpg = new Rpg(this);
-    // closed-gate rule: the plateau is unreachable except by the ramp corridor up to the gate
+    // closed-gate rule: the ruins' plateau is unreachable except by the ramp corridor up to the gate (the bluff east of the stream is open)
     this.rampPts = pathSamples('deep').filter((s) => s[1] < -18 && s[1] > SPOT.ruinGate.y - 0.4).map((s) => [s[0], s[1]]);
     this.physics.blockers.push((x, z) => {
-      if (this.f.gateOpen || z > -19 || heightAt(x, z) < 3.3) return false;
+      if (this.f.gateOpen || z > -19 || x > BLUFF_WEST || heightAt(x, z) < 3.3) return false;
       for (const [rx, rz] of this.rampPts) if (Math.hypot(x - rx, z - rz) < 2.0) return false;
       return true;
     });
@@ -336,6 +335,7 @@ export class Game {
       this.fx.burst('spark', p.pos.x, p.pos.y + 0.8, p.pos.z, 12, { color: 0xffe9a0, speed: 3, up: 2 });
       return true;
     }
+    if (p.isRolling && p.invuln > 0) this.rpg.evaded();
     if (!p.hurt(amount, fromX, fromZ, knock)) return false;
     this.audio.play('hurt');
     this.cam.shake(0.5);
@@ -354,18 +354,18 @@ export class Game {
     this.rpg?.hud();
   }
   private objective() { this.ui.objective(this.objectiveText()); }
+  /** story state as the content tables see it (`Cond.flag` / `Cond.not`) */
+  flag(id: FlagId): boolean {
+    const f = this.f, p = this.player;
+    switch (id) {
+      case 'rune1': case 'rune2': case 'rune3': return f.runes[+id[4] - 1];
+      case 'hurt': return p.health < p.maxHealth;
+      case 'dew12': return p.dew >= 12;
+      default: return f[id];
+    }
+  }
   objectiveText(): string {
-    const f = this.f, n = f.runes.filter(Boolean).length;
-    let t: string;
-    if (f.restored) t = '山谷苏醒了 —— 随意漫步吧';
-    else if (!f.metElder) t = '去村中广场，找长老谈谈';
-    else if (f.guardianDead) t = '将三枚符文嵌入心泉';
-    else if (f.guardianAwake) t = '击败苔缚守卫';
-    else if (n === 3) t = '带着三枚符文前往心泉';
-    else if (f.gateOpen) t = `遗迹深处还藏着一枚符文（${n}/3）`;
-    else if (f.runes[0] && f.runes[1]) t = '带着符文前往北方的遗迹古门';
-    else t = `寻回散落的自然符文（${n}/3）`;
-    return t;
+    return OBJECTIVES.find((o) => this.rpg.meets(o.when))!.text.replace('{runes}', String(this.f.runes.filter(Boolean).length));
   }
   /** if nobody chose a quality, step down automatically when the first seconds of play run slowly */
   private autoQuality(realDt: number) {
@@ -598,32 +598,8 @@ export class Game {
   }
 
   npcLines(key: string): DialogLine[] {
-    const own = this.rpg.lines(key);
-    if (own) return this.say(this.npcs[key].name, ...own);
-    const f = this.f, n = f.runes.filter(Boolean).length, who = this.npcs[key].name, S = (...t: string[]) => this.say(who, ...t);
-    switch (key) {
-      case 'elder':
-        if (f.restored) return S('听见了吗？泉水的声音回来了。', '谢谢你，小旅人。苔溪谷会记住你的名字。');
-        if (!f.metElder) return S('远道而来的小旅人，欢迎来到苔溪谷。', '只是你来得不巧——北边遗迹里的心泉沉寂了，溪水一天比一天瘦，林子里还生出了带刺的怪东西。', '传说心泉由三枚自然符文唤醒：林之符在西边的古树下，水之符在东南的镜湖里，石之符……应当还留在遗迹深处。', '遗迹的古门只为携符文者开启。先去找林与水两枚吧——愿风为你引路。');
-        if (n === 3) return S('三枚都找齐了！快去心泉吧，沿北边的坡道一直往上。');
-        if (f.runes[0] && f.runes[1]) return S('林与水都在你手里了。古门应该会认得它们——沿着听风石像旁的坡道上去。');
-        return S(f.runes[0] ? '林之符的气息……真怀念。水之符在镜湖的小岛上，从东岸水浅的地方能走过去。' : f.runes[1] ? '水之符找到了？了不起。林之符在西边向阳林的古树下，小心荆棘精。' : '林之符在西边古树下，水之符在东南的镜湖。路牌会帮你认方向。');
-      case 'baker':
-        if (!f.bread) {
-          if (this.player.dew >= 12) return [...S('刚出炉的蜂蜜面包！十二颗露珠换一只，吃了浑身是劲。', '……成交！趁热吃。')];
-          return S('刚出炉的蜂蜜面包，十二颗露珠换一只。', `你现在有 ${this.player.dew} 颗……割割草、翻翻陶罐，露珠总会有的。`);
-        }
-        return S(f.restored ? '泉水回来以后，面团都发得更好了！' : '面包好吃吧？路上小心。');
-      case 'smith':
-        return f.restored ? S('水车转得真欢。回头我给你的剑重新开个刃。') : S('你那把剑保养得不错。记住：连斩三下，第三下最重。', '遇到会吐孢子的蘑菇，就翻滚着靠近它——它转身可慢了。', '遗迹里的石头大个子，硬砍没用，等它一拳砸空再动手。');
-      case 'child':
-        return f.restored ? S('快看快看！萤火虫都出来啦！') : S(f.lanternsAll ? '灯都亮啦！晚上再也不怕黑了。' : '村里的路灯好久没人点了……你够得着吗？', '对了，小林子里有条看不清的小路，一直通到西南边的秘密花园哦。');
-      case 'fisher':
-        f.fisherTalk++;
-        return f.restored ? S('鱼又肥了，湖水也亮了。好啊，好啊。') : f.runes[1] ? S('岛上的箱子打开了？我就知道你行。') : S('湖心那座小岛，瞧见没？岛上有只老箱子。', '船是没有的。不过湖东岸有一道沙洲，水只没到小腿——从花甸往南走，就能绕过去。');
-      default:
-        return f.restored ? S('花都开了。这才是苔溪谷本来的样子。') : S('这些是今早采的草药。可惜泉水一停，林子里的花就开得少了。', this.player.health < this.player.maxHealth ? '你受伤了？喝口井水吧，村里的井还连着地下的泉脉。' : '西边的林子里有荆棘精，它们蓄力的时候会发抖——那就是该闪开的信号。');
-    }
+    if (key === 'fisher') this.f.fisherTalk++;
+    return this.say(this.npcs[key].name, ...this.rpg.lines(key).map((t) => t.replace('{dew}', String(this.player.dew))));
   }
 
   private findInteract(): Interact | null {
@@ -651,6 +627,8 @@ export class Game {
     this.busy = true;
     if (await this.rpg.deliver(key)) return;
     if (await this.rpg.services(key)) return;
+    // an errand that is still waiting for something never holds back a new quest
+    if (this.extras.waiting(key) && this.rpg.available(key) && await this.rpg.offerQuest(key)) return;
     if (await this.extras.talk(key)) return;
     if (await this.rpg.offerQuest(key)) return;
     const lines = this.npcLines(key);
@@ -740,7 +718,7 @@ export class Game {
     stone.taken = true;
     stone.show();
     this.audio.play('rune');
-    await this.itemGet(RUNE_NAMES[i], RUNE_DESC[i], () => { this.f.runes[i] = true; }, stone);
+    await this.itemGet(RUNES[i].name, RUNES[i].desc, () => { this.f.runes[i] = true; }, stone);
     stone.hide();
     if (i === 0) this.world.pedestals.forest.setLit(0.25);
     if (i === 2) this.world.pedestals.stone.setLit(0.25);
@@ -1024,12 +1002,13 @@ export class Game {
     // sword
     if (p.swordActive) {
       const fw = p.forward, spin = p.attackIndex === 2;
-      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : p.dashing ? 1.8 : 1.6, cosArc: spin ? -1 : p.dashing ? -0.1 : 0.2, id: p.swingId, power: (spin ? 2 + this.rpg.finisher : p.dashing ? 1 + p.dash : 1) + this.extras.power };
+      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: (spin ? 1.95 : p.dashing ? 1.8 : 1.6) * this.rpg.reach, cosArc: spin ? -1 : p.dashing ? -0.1 : 0.2, id: p.swingId, power: (spin ? 2 + this.rpg.finisher : p.dashing ? 1 + p.dash : 1) + this.extras.power + this.rpg.gustPower };
       if (p.dashing) this.fx.burst('glow', p.pos.x, p.pos.y + 0.6, p.pos.z, 2, { color: 0xd8ff7a, speed: 0.6, up: 0.6, size: 0.16, life: 0.6 });
       this.extras.swing(s);
       const broke = this.pots.swing(s) + this.tall.swing(s);
       const r = this.enemies.swing(s);
       if (r.hits) {
+        this.rpg.spendGust();
         this.audio.play('hitEnemy', { pitch: 0.95 + Math.random() * 0.15 });
         this.stopT = Math.max(this.stopT, spin ? 0.09 : 0.06);
         this.cam.shake(spin ? 0.36 : 0.24);
@@ -1073,7 +1052,7 @@ export class Game {
     this.zoneT += dt;
     if (this.mode === 'play' && !this.busy) {
       const fighting = f.guardianAwake && !f.guardianDead;
-      if (!fighting && this.zoneT > 1.2 && AREA[z] && this.zoneShown !== z) { this.zoneShown = z; ui.showArea(...AREA[z]!); }
+      if (!fighting && this.zoneT > 1.2 && AREAS[z] && this.zoneShown !== z) { this.zoneShown = z; ui.showArea(...AREAS[z]!); }
       if (!fighting && this.zoneT > 1.2 && this.music !== 'none') this.setMusic(this.zoneMusic(z));
       if ((this.checkT -= dt) <= 0) {
         this.checkT = 1.5;
@@ -1116,7 +1095,7 @@ export class Game {
   private guideOn = localStorage.getItem('mossbrook.guide') !== '0';
   private updateGuide() {
     const { ui, player: p } = this;
-    const t = this.mode === 'play' && !this.busy && this.guideOn && !this.debugShot ? this.rpg.target() ?? this.mainTarget() : null;
+    const t = this.mode === 'play' && !this.busy && this.guideOn && !this.debugShot ? this.rpg.route(this.rpg.target() ?? this.mainTarget()) : null;
     const d = t ? Math.hypot(t.x - p.pos.x, t.z - p.pos.z) : 0;
     if (!t || d < 2.6) { ui.guide(); return; }
     const w = innerWidth, h = innerHeight, cam = this.stage.camera;

@@ -18,7 +18,7 @@ export const B = {
 export const NB = 25;
 const PARENT = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 3, 9, 10, 1, 12, 13, 1, 15, 16, 11, 1, 3, 1, 5, 3, 11];
 
-export type VillagerKind = 'elder' | 'baker' | 'smith' | 'child' | 'fisher' | 'herbalist' | 'merchant' | 'keeper';
+export type VillagerKind = 'elder' | 'baker' | 'smith' | 'child' | 'fisher' | 'herbalist' | 'merchant' | 'keeper' | 'kitemaker';
 export type HairStyle = 'tousled' | 'short' | 'bun' | 'bald' | 'braid' | 'bob';
 export type Hat = 'none' | 'toque' | 'straw' | 'bandana' | 'kerchief';
 export type Prop = 'none' | 'cane' | 'basket' | 'hammer' | 'rod' | 'pin';
@@ -1197,6 +1197,8 @@ export function villagerLook(kind: VillagerKind): Look {
       return { ...base, scale: 0.97, girth: 1.0, headR: 0.164, skin: 0xe2ae84, hair: 0x2e2622, hairStyle: 'bun', tunic: 0x2f6f78, quilted: true, hemY: 0.3, sleeves: 0xf0dcae, legs: 0x5a4636, boots: 0x7a4a2c, scarf: 0xe08a34, eye: '#5a3a22', seed: 81 };
     case 'keeper':
       return { ...base, scale: 1.0, girth: 0.98, headR: 0.16, skin: 0xd8a880, hair: 0xb9b4a4, hairStyle: 'braid', hat: 'straw', tunic: 0x3f6a5a, quilted: true, hemY: 0.2, sleeves: 0xc9c08a, legs: 0x4a4a3a, boots: 0x3f3a30, scarf: 0xc8e070, prop: 'cane', eye: '#4a6a3a', seed: 91 };
+    case 'kitemaker':
+      return { ...base, scale: 0.98, girth: 0.94, headR: 0.164, skin: 0xeebf98, hair: 0x2f3a52, hairStyle: 'braid', hat: 'bandana', tunic: 0x5f9fb8, quilted: true, hemY: 0.28, sleeves: 0xf2e8d0, legs: 0x5a5068, boots: 0x8a5a38, scarf: 0xe8a23a, eye: '#3a6a8a', seed: 101 };
     case 'herbalist':
     default:
       return { ...base, scale: 0.98, girth: 0.96, headR: 0.162, skin: 0xf0c4a2, hair: 0xa8482e, hairStyle: 'braid', hat: 'kerchief', tunic: 0x5f8a58, hemY: 0.13, sleeves: 0xeee4cc, legs: 0x5a4a3a, boots: 0x6a4a30, apron: 0xe6d9b8, prop: 'basket', eye: '#4f7a44', seed: 71 };

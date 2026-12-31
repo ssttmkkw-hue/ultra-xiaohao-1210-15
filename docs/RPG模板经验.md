@@ -8,8 +8,9 @@
 src/content/   纯数据：剧情、数值、坐标（不依赖 DOM / three.js，可单独搬走）
    types.ts      所有表的结构定义，先读这个
    items.ts      物品、商店、配方      quests.ts   任务
-   places.ts     角色、采集点、收集物、顺序机关、路石、精英、刷怪点、景物开关
-   growth.ts     经验、等级、心得、难度   validate.ts  交叉引用检查
+   story.ts      主线目标文字、符文、区域名、村民闲聊
+   places.ts     角色、采集点、收集物、机关（顺序 / 朝向）、路石、精英、刷怪点、景物开关、通道、滑翔点
+   growth.ts     经验、等级、心得、难度、掉落   validate.ts  交叉引用检查
 src/game/rpg.ts  解释器：只读上面的表，不写死任何剧情或数值
 src/ui/menu.ts   一个通用列表菜单：行囊、商店、调药、心得、远行、对话选项都用它
 src/game/game.ts 主循环、主线、过场；extras.ts 是早期手写的支线（钓鱼、回音石等）
@@ -24,10 +25,13 @@ src/game/game.ts 主循环、主线、过场；extras.ts 是早期手写的支�
 | `player.speedMul / rollCdCut / hurtInvuln`、`enemies.pace` | 成长、药效、难度统一从这里生效 |
 | `rpg.offers(offer)` | 向互动提示登记可互动物 |
 | `rpg.target()` | 金色指引指向哪里 |
+| `rpg.route()` | 目标在只有一个入口的区域里时，先指向入口（`PASSAGES`） |
+| `rpg.evaded()` / `gustPower` | 翻滚擦过攻击时触发，下一剑加威力 |
+| `Game.flag(id)` | 内容表里 `Cond.flag / not` 能用的全部状态 |
 
-例外：`layout.ts` 会读取 `ELITES / WAYSTONES / COLLECT / SEQUENCES` 的坐标，自动避开大树和石头，保证那里看得清、打得开。
+例外：`layout.ts` 会读取 `ELITES / WAYSTONES / COLLECT / SEQUENCES / ALIGNS / GLIDES` 的坐标，自动避开大树和石头，保证那里看得清、打得开。
 
-与角色对话时的优先级（`Game.talkNpc`）：交付任务 → 服务菜单（交谈 / 买卖 / 调药）→ 旧支线 → 接新任务 / 提醒 → 闲聊。
+与角色对话时的优先级（`Game.talkNpc`）：交付任务 → 服务菜单（交谈 / 买卖 / 调药）→ 旧支线（还没做完、只会重复提醒时，让新任务先说）→ 接新任务 / 提醒 → 闲聊。
 
 ## 2. 如何新增内容
 
@@ -37,7 +41,7 @@ src/game/game.ts 主循环、主线、过场；extras.ts 是早期手写的支�
 ```ts
 honey: { name: '野蜂蜜', desc: '恢复 2 片叶子。', kind: 'use', use: { heal: 2 }, sell: 2, icon: '<path …/>' },
 ```
-`kind`：`material` 材料，`use` 可使用（必须有 `use`），`ward` 自动触发后消耗（必须有 `rescue`，倒下时恢复几片叶子），`key` 纪念物（`passive` 携带即生效：`guardEvery` 定时挡伤、`discount` 折扣、`dash` 翻滚接突刺）。新技能也可以这样做：把开关写成物品的 `passive`，在 `Rpg.apply()` 里推给 `Player`。图标是 32×32 SVG 的内部标记。
+`kind`：`material` 材料，`use` 可使用（必须有 `use`），`ward` 自动触发后消耗（必须有 `rescue`，倒下时恢复几片叶子），`key` 纪念物（`passive` 携带即生效：`guardEvery` 定时挡伤、`discount` 折扣、`dash` 翻滚接突刺、`evade` 擦身蓄势）。`use` 的效果有 `heal / speed / shield / burst`（震伤半径内的敌人），可以组合。敌人掉落写在 `growth.ts` 的 `LOOT`。新技能也可以这样做：把开关写成物品的 `passive`，在 `Rpg.apply()` 里推给 `Player`。图标是 32×32 SVG 的内部标记。
 
 **任务**：在 `QUESTS` 加一项。步骤按顺序执行，类型有：
 
@@ -52,16 +56,17 @@ honey: { name: '野蜂蜜', desc: '恢复 2 片叶子。', kind: 'use', use: { h
 | `craft` | 在某人处做出物品 | `item, count, npc` |
 | `waystones` | 点亮若干路石 | `count`；只算其中几块时写 `among` |
 | `sequence` | 按顺序点亮一组灯 | `set`（在 `SEQUENCES` 定义） |
+| `align` | 把一组风标转到各自的方向 | `set`（在 `ALIGNS` 定义） |
 
-前置条件写 `needs: { flag, done, taken }`。交付对象不是委托人时写 `turnIn`，适合「替甲去找乙」这种把玩家带到新区域的任务。HUD 追踪、金色指引、头顶标记、手记、存档都会自动接上，不用写代码。要新增步骤类型：`types.ts` 加定义 → `rpg.ts` 的 `amount()` / `target()` 各加一个分支 → 在事件发生处调用 `count()` → `validate.ts` 加检查。
+前置条件写 `needs: { flag, not, done, taken }`，`flag` 可以是一个或一组。交付对象不是委托人时写 `turnIn`，适合「替甲去找乙」这种把玩家带到新区域的任务。HUD 追踪、金色指引、头顶标记、手记、存档都会自动接上，不用写代码。要新增步骤类型：`types.ts` 加定义 → `rpg.ts` 的 `amount()` / `target()` 各加一个分支 → 在事件发生处调用 `count()` → `validate.ts` 加检查。
 
-**角色**：在 `NPCS` 加一项，`lines` 从上往下取第一条满足条件的，最后一条不能带条件。新外观在 `characterParts.ts` 的 `villagerLook` 加一组配色和发型。
+**角色**：在 `NPCS` 加一项，`lines` 从上往下取第一条满足条件的，最后一条不能带条件。引擎自带的六位村民写在 `story.ts` 的 `VILLAGERS`，规则相同，可用 `{dew}` 占位。新外观在 `characterParts.ts` 的 `villagerLook` 加一组配色和发型。
 
 **商店 / 配方**：在 `SERVICES` 加一项，绑定到角色，用 `needs` 控制何时开放。
 
-**采集点、路石、刷怪点、精英**：在 `places.ts` 加坐标，引擎会吸附到最近的空地。长在浅水里的采集点加 `wet: true`。
+**采集点、路石、刷怪点、精英**：在 `places.ts` 加坐标，引擎会吸附到最近的空地。长在浅水里的采集点加 `wet: true`。刷怪点加 `when` 可以等剧情推进后再出现，适合「先解谜、后战斗」的区域。
 
-**精英**：`style` 决定打法，`lunger` 直线连扑，`leaper` 跳向标出的落点；`scale / hp / chain / rest / brood` 都是数值。新打法 = `actors.ts` 里一个实现 `Elite` 接口（`maxHp`、`onBrood`）的 `Foe`，再在 `Enemies.elite()` 里按 `style` 选择。普通怪和精英可以共用一个类，如 `MireFrog`。
+**精英**：`style` 决定打法，`lunger` 直线连扑，`leaper` 跳向标出的落点，`diver` 沿标出的长条俯冲；`scale / hp / chain / rest / brood` 都是数值。新打法 = `actors.ts` 里一个实现 `Elite` 接口（`maxHp`、`onBrood`）的 `Foe`，再在 `Enemies.elite()` 和 `rpg.ts` 的 `BROOD`（召来哪种小怪）里各加一项。普通怪和精英可以共用一个类，如 `MireFrog`。
 
 **顺序机关**：在 `SEQUENCES` 加一组灯，任务步骤写 `kind: 'sequence'`。
 ```ts
@@ -69,17 +74,24 @@ lotus: { label: '莲灯', nodes: [{ id: 'fish', name: '鱼', at: [-32.4, 38.6], 
 ```
 线索要同时写进步骤的 `text`，玩家忘了也能在屏幕上看到。
 
+**朝向机关**：在 `ALIGNS` 加一组，`from / want` 用 0–3 表示北、东、南、西。每次右转一格，转对就锁住，所以不会失败；想更难就把线索写得更隐晦，而不是加惩罚。
+
+**通道与滑翔**：区域只有一个入口时在 `PASSAGES` 写 `{ zone, outer, inner }`，进出两个方向的指引都会先带到入口。`GLIDES` 定义起飞点和降落点，`needs` 控制何时开放。
+
+**主线文字**：目标写在 `OBJECTIVES`（从上往下取第一条），区域名写在 `AREAS`。演出（开门、守卫战、结局）仍在 `game.ts`。
+
 **永久变化的景物**：在 `SCENERY` 写 `{ id, when }`，地图代码注册 `world.scenery[id] = (on) => …`。条件由任务状态推导，不用另外存档。
 
 **新地点 / 区域**：
 1. `layout.ts`：在 `SITES` 或 `SPOT` 登记坐标；需要道路就加 `PATHS`，需要平地就加 `pads`；在 `CLEARED` 里留出空地。
 2. `world.ts`：用 `place(...)` 摆建筑和遗迹，碰撞、灯光、烟会自动登记。
-3. 要有独立名称和音乐时，扩展 `Zone`、`zoneAt` 与 `game.ts` 的 `AREA` / `MUSIC`。
+3. 要有独立名称和音乐时，扩展 `Zone`，见第 6 条。
 4. 用 `?view=x,z,距离` 俯看，再跑 `sim-rpg` 确认可达。
-5. 整片新地形（如萤沼）单独写一个 `src/world/xxx.ts`：`carveXxx()` 改高度，`buildXxx(world, physics)` 用自己的随机种子摆放。`Game.boot` 里的顺序必须是「植被散布 → 挖地形 → 摆放 → 建地面、水面、草」，原因见常见问题。
-6. 新 `Zone` 要补齐五处：`layout.ts` 的 `zoneAt`、`game.ts` 的 `AREA` 与 `MUSIC`、`camera.ts` 的 `ZONE_DIST`、`audio.ts` 的 `ZONE_MIX`。后四处漏掉时类型检查会报错。
+5. 整片新地形（如萤沼）单独写一个 `src/world/xxx.ts`：`carveXxx()` 改高度，`buildXxx(world, physics)` 用自己的随机种子摆放。参考 `marsh.ts`（水域）和 `bluff.ts`（高台）。`Game.boot` 里的顺序必须是「植被散布 → 挖地形 → 摆放 → 建地面、水面、草」，原因见常见问题。
+6. 新 `Zone` 要补齐五处：`layout.ts` 的 `zoneAt`、`story.ts` 的 `AREAS`、`game.ts` 的 `MUSIC`、`camera.ts` 的 `ZONE_DIST`、`audio.ts` 的 `ZONE_MIX`。后三处漏掉时类型检查会报错；`AREAS` 漏掉只会不显示区域名。
+7. 高处的新区域照 `carveBluff()` 做：先平整台面，再沿折线切坡道，坡度控制在 0.35 以内（超过 0.95 走不上去）。坡道会切掉崖边的石头，两侧要自己补。
 
-**换成另一个 RPG**：替换 `src/content/` 的表，改 `layout.ts` / `world.ts` 的地图，重写 `game.ts` 中的主线与 `extras.ts`；`rpg.ts`、`menu.ts`、`physics.ts`、`input.ts` 可以原样保留。
+**换成另一个 RPG**：替换 `src/content/` 的表，改 `layout.ts` / `world.ts` 的地图，重写 `game.ts` 中的主线演出与 `extras.ts`；`rpg.ts`、`menu.ts`、`physics.ts`、`input.ts` 可以原样保留。
 
 ## 3. 照顾新手的设计
 
@@ -88,6 +100,8 @@ lotus: { label: '莲灯', nodes: [{ id: 'fish', name: '鱼', at: [-32.4, 38.6], 
 - 不会加错点：心得总级数等于可升级数（检查脚本会验证），早晚都能点满。
 - 不会卡任务：普通敌人和草药会再生，正在狩猎的种类一只不剩时几秒内补上，`defeat` / `have` 类任务永远做得完。
 - 范围攻击要画在地上：蓄力前半段跟随玩家，后半段定住不动，用走的就能躲开，不必会翻滚。
+- 同一片区域先安静、后危险：解谜和读线索时不要有敌人，接了战斗任务再让它们来。
+- 敌人的活动范围不能盖住角色、路石和起飞点，追出范围要放手。
 - 谜题不会卡人：点错只是重来；错两次后（或悠闲难度下）指引直接指向正确答案。
 - 失败有缓冲：续光萤露自动救起一次，第一瓶在进入新区域时赠送。
 - 新区域的水全部可涉，不会出现走不到或走不回的地方。
@@ -113,28 +127,34 @@ lotus: { label: '莲灯', nodes: [{ id: 'fish', name: '鱼', at: [-32.4, 38.6], 
 | 无头截图里界面比画面慢 | 软件渲染一帧要几百毫秒，改完状态后多等几秒，或直接读 DOM |
 | 自动测试偶发失败 | 不要用固定等待，改成 `waitForFunction` 等游戏状态 |
 | 主线脚本偶尔死在推石机关 | 附近的荆棘精会打断不还手的脚本，推石时给脚本无敌即可；真人玩家会先清怪 |
-
 | 改了地形后，全图的树都换了位置 | 植被散布按固定顺序取随机数，又会读高度来决定跳过谁。改地形要放在散布之后，并用 `CLEARED` 留空地 |
 | 地面标记被土坡吞掉一半 | 平面圆片会穿进地形。逐顶点取地面与水面的较高者，见 `MireFrog.drape` |
 | 「躲在圈外」的测试仍然掉血 | 是附近的孢子菇打的。教学用的新敌人不要和远程敌人混放 |
 | 新增一组收集物后旧测试失败 | 测试遍历了所有 `loose`。按 `set` 过滤，不要假设世界里只有一组 |
+| 解谜时总被敌人打断、起飞点「附近有危险」 | 刷怪点离得太近。用 `when` 推迟出现，并缩小警戒范围 |
+| 挖低地形后冒出一片水 | 水面是一整张平面，凡是低于水位的地方都会露出来。收窄 `water.ts` 里对应的 `plane` |
+| 木板、台子被草或坡面吞掉一半 | 在挖地形时垫平，再在 `wearSites` 里磨掉草 |
+| 脚本里角色「没反应」 | 上一段对话、领奖或受伤动作还没结束。`simkit` 的 `chat` 会先等角色空闲 |
+| 读档后的检查偶尔失败 | 软件渲染很慢，要等游戏时间前进，不要等固定秒数 |
 | 公平战测试一直打不完 | 脚本退出了精英的领地，双方都不动。脚本离得太远时要主动靠近 |
 
 ## 6. 每轮检查清单
 
 - [ ] `npm run check:content`、`npm run build` 通过
-- [ ] `tools/sim.cjs`（主线）、`tools/sim-extras.cjs`（旧支线）、`tools/sim-rpg.cjs`（数据驱动层）、`tools/sim-marsh.cjs`（萤沼）通过
+- [ ] `tools/sim.cjs`（主线）、`tools/sim-extras.cjs`（旧支线）、`tools/sim-rpg.cjs`（数据驱动层）、`tools/sim-marsh.cjs`（萤沼）、`tools/sim-bluff.cjs`（风铃崖）通过
 - [ ] 新内容：能走到、有指引、有手记条目、存档后读回一致、旧存档能读
 - [ ] 新敌人：脚本按正常打法能打赢，站着不动会受伤
 - [ ] 截图看过：桌面 1280×720、触屏 844×390；新地点没有被树或房子挡住
 - [ ] 商店没有倒卖差价；任务所需物品都有来源
 - [ ] 更新 README、本文件和 `每轮进展.md`；没有写入密钥
 
+写新的试玩脚本：照 `sim-bluff.cjs` 调用 `simkit.cjs` 的 `play()`，启动、走路、对话、连通性检查、存档比对都已经包好，只需写「玩家做什么」。
+
 运行测试：先 `npx vite --config tools/vite.shots.config.ts`（端口 5174），再 `node tools/sim-rpg.cjs`。需要能 `require` 到 playwright；用系统 Chrome 时设置 `CHROME_PATH=/usr/bin/google-chrome`。
 
 ## 7. 还没做的
 
 - `extras.ts` 的四份旧委托仍是手写逻辑，可以逐步迁到 `quests.ts`。
-- 主线文本和主线目标还在 `game.ts`，尚未数据化。
-- 精英有直扑、跳跃两种打法；所有区域仍在同一张 128 米地图里，没有做场景切换。
-- 旧支线的对话优先于新任务：做「走失的小鸡」期间，小豆不会给出普通新任务（`talk` 步骤不受影响）。
+- 主线目标和村民闲聊已移到 `story.ts`；开门、守卫战和结局的演出与旁白仍在 `game.ts`。
+- 旧的三个试玩脚本还没有改用 `simkit.cjs`。
+- 精英有直扑、跳跃、俯冲三种打法；所有区域仍在同一张 128 米地图里，没有做场景切换。

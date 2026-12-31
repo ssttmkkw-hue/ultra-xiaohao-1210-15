@@ -172,7 +172,7 @@ export function buildWater(): THREE.Group {
   };
   plane(10, 56, -27, 58, WATER, waterMaterial({ level: WATER }));
   plane(-40, -10, 24, 53, WATER, waterMaterial({ level: WATER, shallow: 0x7fa07a, deep: 0x1d4a44, clarity: 0.55, foam: 0.35 })); // the marsh: green, tea-dark
-  plane(16, 34, -64, -21.5, WATER_UP, waterMaterial({ level: WATER_UP, flowScale: 1.4 }));
+  plane(18, 29.6, -64, -21.5, WATER_UP, waterMaterial({ level: WATER_UP, flowScale: 1.4 }));
   return g;
 }
 
