@@ -16,7 +16,7 @@ export type Sfx =
   | 'secret' | 'restoreSwell' | 'chicken' | 'frog' | 'birdFlap' | 'bushRustle' | 'coin' | 'beetleWindup' | 'beetleCharge' | 'beetleCrash' | 'cast' | 'plop' | 'bite' | 'reelClick' | 'lineSnap' | 'pageTurn' | 'windBlade' | 'chick';
 
 export interface AmbienceState {
-  zone: 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream' | 'marsh';
+  zone: 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream' | 'marsh' | 'bluff';
   /** 0..1 proximity to running water (stream) */
   water: number;
   /** 0..1 proximity to the waterfall */
@@ -214,7 +214,7 @@ const MOODS: Record<Exclude<MusicMood, 'none'>, MoodDef> = {
   },
 };
 
-const ZONES = ['village', 'forest', 'lake', 'ruins', 'meadow', 'stream', 'marsh'] as const;
+const ZONES = ['village', 'forest', 'lake', 'ruins', 'meadow', 'stream', 'marsh', 'bluff'] as const;
 type ZoneName = (typeof ZONES)[number];
 /** base ambience mix per zone: wind, rustle, birds, insects, drone, village life */
 const ZONE_MIX: Record<ZoneName, [number, number, number, number, number, number]> = {
@@ -225,6 +225,7 @@ const ZONE_MIX: Record<ZoneName, [number, number, number, number, number, number
   meadow: [0.35, 0.35, 0.8, 0.6, 0, 0],
   stream: [0.25, 0.3, 0.7, 0.3, 0, 0],
   marsh: [0.3, 0.4, 0.35, 0.9, 0, 0],
+  bluff: [0.85, 0.35, 0.3, 0.1, 0, 0],
 };
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
@@ -270,7 +271,7 @@ export class AudioSystem {
     wind: GainNode; windLp: BiquadFilterNode; rustle: GainNode; stream: GainNode; streamPan: StereoPannerNode | null;
     fall: GainNode; lake: GainNode; insects: GainNode; drone: GainNode;
   } | null = null;
-  private zoneW: Record<ZoneName, number> = { village: 1, forest: 0, lake: 0, ruins: 0, meadow: 0, stream: 0, marsh: 0 };
+  private zoneW: Record<ZoneName, number> = { village: 1, forest: 0, lake: 0, ruins: 0, meadow: 0, stream: 0, marsh: 0, bluff: 0 };
   private ambTimer = 0;
   private birdTimer = 1.5;
   private lifeTimer = 8;

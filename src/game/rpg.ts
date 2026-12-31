@@ -6,20 +6,25 @@ import type { Elite, Foe } from './actors';
 import type { Cond, FoeKind, QuestDef, Stack, StepDef, TalentStat, XZ } from '../content/types';
 import { ITEMS, SERVICES } from '../content/items';
 import { QUESTS } from '../content/quests';
-import { COLLECT, ELITES, GATHER, NPCS, REGROW_SEC, RESPAWN_SEC, SCENERY, SEQUENCES, SPAWNS, WAYSTONES } from '../content/places';
-import { DEFAULT_DIFFICULTY, DIFFICULTIES, FOE_XP, LEVELS, TALENTS } from '../content/growth';
+import { ALIGNS, COLLECT, ELITES, GATHER, GLIDES, NPCS, PASSAGES, REGROW_SEC, RESPAWN_SEC, SCENERY, SEQUENCES, SPAWNS, WAYSTONES } from '../content/places';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, FOE_XP, LEVELS, LOOT, TALENTS } from '../content/growth';
+import { VILLAGERS } from '../content/story';
 import type { MenuEntry } from '../ui/menu';
 import type { JournalData } from '../ui/ui';
 import { heightAt, waterDepthAt, zoneAt, WATER } from '../world/layout';
 import { buildCrate } from '../world/buildings';
 import { buildMenhir } from '../world/ruins';
 import { buildLotusLamp } from '../world/marsh';
+import { buildKite, buildVane } from '../world/bluff';
 import { FOLIAGE, finishFoliage, makeBush, makeFlowers, makeGroundCard, makeMushrooms, mushroomMat } from '../world/flora';
 import { Batch, M4 } from '../core/geo';
 import { mats } from '../art/materials';
 import { textures } from '../art/textures';
 import { clamp } from '../core/noise';
 
+const DIRS = ['北', '东', '南', '西'];
+/** what a named foe calls for help, by its style */
+const BROOD = { lunger: 'thornling', leaper: 'mirefrog', diver: 'crow' } as const;
 /** step = steps.length means "report back"; st 2 = finished */
 interface QuestState { st: 1 | 2; step: number; n: number; got: number[] }
 export interface RpgSave { bag: Record<string, number>; quick: string; xp: number; talents: Record<string, number>; quests: Record<string, QuestState>; stones: string[]; track: string }
@@ -28,6 +33,7 @@ interface Node { item: string; label: string; pos: THREE.Vector3; group: THREE.G
 interface Loose { set: string; i: number; pos: THREE.Vector3; group: THREE.Group }
 interface Stone { def: (typeof WAYSTONES)[number]; pos: THREE.Vector3; gem: THREE.Mesh; mat: THREE.MeshStandardMaterial; halo: THREE.Sprite; k: number }
 interface Lamp { set: string; i: number; id: string; name: string; pos: THREE.Vector3; setLit(k: number): void; k: number }
+interface Vane { set: string; i: number; def: (typeof ALIGNS)[string]['nodes'][number]; pos: THREE.Vector3; setDir(q: number): void; setLit(k: number): void; dir: number; shown: number; k: number }
 type Look = (typeof GATHER)[number]['look'];
 const GOLD = 0xffcf70;
 
@@ -37,10 +43,16 @@ export class Rpg {
   private loose: Loose[] = [];
   private stones: Stone[] = [];
   private lamps: Lamp[] = [];
+  private vanes: Vane[] = [];
+  private glides: Array<{ def: (typeof GLIDES)[number]; pos: THREE.Vector3 }> = [];
+  /** seconds left in which the next strike carries the wind of a narrow escape */
+  private gust = 0;
+  private evadeCd = 0;
+  private gustTold = false;
   /** wrong lamps touched in the current attempt; after two the guide stops being coy */
   private slips = 0;
   private lonelyT = 0;
-  private field: Array<{ i: number; foe: Foe; gone: number }> = [];
+  private field: Array<{ i: number; foe: Foe | null; gone: number }> = [];
   private elite: { id: string; foe: Elite } | null = null;
   private barOn = false;
   private speedT = 0;
@@ -74,8 +86,8 @@ export class Rpg {
     });
     for (const [set, c] of Object.entries(COLLECT)) c.at.forEach((at, i) => {
       const fly = c.look === 'firefly', p = this.free(at, 0.5, fly), group = new THREE.Group(), halo = this.glow(fly ? 0xd8ff7a : GOLD, 2.4);
-      const body = fly ? new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2a3010, emissive: 0xd8ff7a, emissiveIntensity: 3 })) : buildCrate(40 + i).group;
-      if (fly) body.position.y = 0.8; else body.scale.setScalar(0.72);
+      const body = fly ? new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2a3010, emissive: 0xd8ff7a, emissiveIntensity: 3 })) : c.look === 'kite' ? buildKite([0xe8a23a, 0x3f8fa8, 0xd8573e][i % 3], 0xf0e2c0, 0.95).group : buildCrate(40 + i).group;
+      if (fly) body.position.y = 0.8; else if (c.look === 'kite') { body.position.y = 0.55; body.rotation.x = -0.9; } else body.scale.setScalar(0.72);
       body.rotation.y = i * 1.1;
       halo.position.y = fly ? 0.8 : 0.6;
       group.add(body, halo);
@@ -92,15 +104,24 @@ export class Rpg {
       physics.addStatic({ kind: 'circle', x: p.x, z: p.z, r: 0.42 });
       this.lamps.push({ set, i, id: n.id, name: n.name, pos: p, setLit: l.setLit, k: 0 });
     });
+    for (const [set, a] of Object.entries(ALIGNS)) a.nodes.forEach((n, i) => {
+      const p = this.free(n.at, 0.5), v = buildVane(i + 3);
+      v.group.position.copy(p);
+      v.setDir(n.from);
+      root.add(v.group);
+      physics.addStatic({ kind: 'circle', x: p.x, z: p.z, r: 0.42 });
+      this.vanes.push({ set, i, def: n, pos: p, setDir: v.setDir, setLit: v.setLit, dir: n.from, shown: n.from, k: 0 });
+    });
+    for (const def of GLIDES) this.glides.push({ def, pos: this.free(def.at, 0.3) });
     GATHER.forEach((def, d) => def.at.forEach((at, i) => {
-      const p = this.free(at, 0.45, def.wet), group = this.plant(def.look, d * 20 + i), glow = this.glow({ mint: 0x9ff5c0, berry: 0xff9a80, shroom: 0xffd9a0, lotus: 0xffd0e4 }[def.look], 0.9);
+      const p = this.free(at, 0.45, def.wet), group = this.plant(def.look, d * 20 + i), glow = this.glow({ mint: 0x9ff5c0, berry: 0xff9a80, shroom: 0xffd9a0, lotus: 0xffd0e4, edel: 0xdff0ff }[def.look], 0.9);
       glow.position.y = 0.55;
       group.add(glow);
       group.position.copy(p);
       root.add(group);
       this.nodes.push({ item: def.item, label: def.label, pos: p, group, glow, away: 0 });
     }));
-    SPAWNS.forEach((_, i) => this.field.push({ i, foe: this.spawn(i), gone: 0 }));
+    SPAWNS.forEach((_, i) => this.field.push({ i, foe: SPAWNS[i].when ? null : this.spawn(i), gone: 0 }));
     g.enemies.onDefeat = (f) => this.defeated(f);
     this.apply();
   }
@@ -116,6 +137,7 @@ export class Rpg {
     if (look === 'lotus') { const b = new Batch(); for (const [x, z, s] of [[0, 0, 0.95], [0.5, 0.25, 0.6], [-0.35, 0.4, 0.7]]) b.add(M.plant, makeGroundCard('lilypad', s, seed + x), M4(x, 0.03, z)); b.add(M.plant, makeFlowers(1400 + seed, 'lily', 3, 0.22), M4(0, -0.12, 0, seed, 1.7)); return finishFoliage(b.build({ name: 'lotus' })); }
     if (look === 'shroom') { const b = new Batch(); b.add(mushroomMat(), makeMushrooms(1300 + seed, 1, 1.7), M4(0, 0, 0)); return b.build({ name: 'shroom' }); }
     if (look === 'mint') { const b = new Batch(); b.addBatch(makeBush(1340 + seed, 0.36, FOLIAGE.birch), M4(0, 0, 0)); b.add(M.plant, makeFlowers(1360 + seed, 'bluebell', 4, 0.3), M4(0, 0, 0)); return finishFoliage(b.build({ name: 'mint' })); }
+    if (look === 'edel') { const b = new Batch(); b.add(M.plant, makeFlowers(1420 + seed, 'daisy', 9, 0.32), M4(0, 0, 0, seed, 1.35)); b.add(M.plant, makeGroundCard('clover', 0.8, seed), M4(0, 0.03, 0)); return finishFoliage(b.build({ name: 'edel' })); }
     const g = finishFoliage(makeBush(1380 + seed, 0.62, FOLIAGE.bush).build({ name: 'berry' }));
     const mat = new THREE.MeshStandardMaterial({ color: 0xd83a2c, roughness: 0.3, emissive: 0x7a1208, emissiveIntensity: 0.5 }), geo = new THREE.SphereGeometry(0.065, 8, 6);
     for (let i = 0; i < 12; i++) {
@@ -137,7 +159,7 @@ export class Rpg {
   private spawn(i: number): Foe { const { foe, at } = SPAWNS[i]; return this.g.enemies[foe](at[0], at[1]); }
   private dist(x: number, z: number) { const p = this.g.player.pos; return Math.hypot(x - p.x, z - p.z); }
   meets(c?: Cond): boolean {
-    return !c || ((!c.flag || !!this.g.f[c.flag]) && (c.done ?? []).every((q) => this.s.quests[q]?.st === 2) && (c.taken ?? []).every((q) => !!this.s.quests[q]));
+    return !c || ((c.flag === undefined || [c.flag].flat().every((f) => this.g.flag(f))) && !(c.not ?? []).some((f) => this.g.flag(f)) && (c.done ?? []).every((q) => this.s.quests[q]?.st === 2) && (c.taken ?? []).every((q) => !!this.s.quests[q]));
   }
   has(id: string) { return this.s.bag[id] ?? 0; }
   give(l: Stack[]) { for (const { item, n } of l) this.s.bag[item] = this.has(item) + n; this.apply(); this.hud(); this.progress(); }
@@ -201,20 +223,41 @@ export class Rpg {
   }
 
   // ================================================================ items
+  /** the blow went through a roll: the wind gathers behind the next strike (keepsake passive `evade`) */
+  evaded() {
+    const { g } = this, p = g.player;
+    if (!this.passive('evade') || this.evadeCd > 0) return;
+    this.evadeCd = 0.6;
+    this.gust = 3;
+    g.hitStop(0.1);
+    g.audio.play('windBlade', { volume: 0.5, pitch: 1.6 });
+    g.fx.burst('glow', p.pos.x, p.pos.y + 0.7, p.pos.z, 14, { color: 0xbfe6f2, speed: 2, up: 1.4, size: 0.15, life: 0.8 });
+    if (!this.gustTold) { this.gustTold = true; g.ui.toast('擦身而过', '3 秒内下一剑更重'); }
+  }
+  /** extra damage of a strike made right after such an escape */
+  get gustPower() { return this.gust > 0 ? this.passive('evade') : 0; }
+  spendGust() { this.gust = 0; }
+  get reach() { return 1 + this.stat('reach'); }
   private useful(id: string) {
     const u = ITEMS[id].use, p = this.g.player;
+    if (u?.burst) return this.g.enemies.threat(u.burst.r) > 0;
     return !!u && ((!!u.heal && p.health < p.maxHealth) || !!u.speed || (!!u.shield && this.shield < u.shield));
   }
   use(id: string): boolean {
     const { g } = this, p = g.player, d = ITEMS[id], u = d?.use;
     if (!u || !this.has(id) || p.state === 'dead') return false;
-    if (!this.useful(id)) { g.audio.play('uiMove'); g.ui.toast(u.heal ? '叶子是满的，先留着吧' : '药效还在'); return false; }
+    if (!this.useful(id)) { g.audio.play('uiMove'); g.ui.toast(u.burst ? '附近没有敌人，先留着吧' : u.heal ? '叶子是满的，先留着吧' : '药效还在'); return false; }
     this.take([{ item: id, n: 1 }]);
     this.s.quick = id;
     if (u.heal) p.health = Math.min(p.maxHealth, p.health + u.heal + this.stat('heal'));
     if (u.speed) { this.speedBuff = u.speed.mul; this.speedT = u.speed.sec + this.stat('brew') * 15; this.apply(); }
     if (u.shield) this.shield = Math.max(this.shield, u.shield + this.stat('brew'));
-    g.audio.play('heart');
+    if (u.burst) {
+      g.enemies.swing({ x: p.pos.x, z: p.pos.z, fx: 0, fz: 1, reach: u.burst.r, cosArc: -1, id: -1, power: u.burst.dmg }, new Set());
+      g.audio.play('rune', { pitch: 1.5 });
+      g.cam.shake(0.3);
+      for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283; g.fx.burst('glow', p.pos.x + Math.cos(a) * u.burst.r * 0.6, p.pos.y + 0.6, p.pos.z + Math.sin(a) * u.burst.r * 0.6, 2, { color: 0xffe9a0, speed: 2.4, up: 0.8, size: 0.16, life: 0.6, dirX: Math.cos(a), dirZ: Math.sin(a) }); }
+    } else g.audio.play('heart');
     g.fx.burst('glow', p.pos.x, p.pos.y + 0.8, p.pos.z, 10, { color: u.heal ? 0xb8f080 : u.speed ? 0x9ff5dc : 0xe0d8c0, speed: 1.1, up: 1.5 });
     g.ui.toast(d.name, u.speed ? `${Math.round(this.speedT)} 秒` : u.shield ? `挡 ${this.shield} 次` : '');
     g.syncHud();
@@ -309,10 +352,10 @@ export class Rpg {
   // ================================================================ quests
   private def(id: string) { return QUESTS.find((q) => q.id === id); }
   private step(q: QuestDef): StepDef | null { const st = this.s.quests[q.id]; return st?.st === 1 ? q.steps[st.step] ?? null : null; }
-  private goal(s: StepDef): number { return s.kind === 'collect' ? COLLECT[s.set].at.length : s.kind === 'sequence' ? SEQUENCES[s.set].order.length : 'count' in s ? s.count : 1; }
+  private goal(s: StepDef): number { return s.kind === 'collect' ? COLLECT[s.set].at.length : s.kind === 'sequence' ? SEQUENCES[s.set].order.length : s.kind === 'align' ? ALIGNS[s.set].nodes.length : 'count' in s ? s.count : 1; }
   private amount(q: QuestDef, s: StepDef): number {
     const st = this.s.quests[q.id];
-    return s.kind === 'have' ? this.has(s.item) : s.kind === 'waystones' ? this.s.stones.filter((id) => !s.among || s.among.includes(id)).length : s.kind === 'collect' || s.kind === 'sequence' ? st.got.length : st.n;
+    return s.kind === 'have' ? this.has(s.item) : s.kind === 'waystones' ? this.s.stones.filter((id) => !s.among || s.among.includes(id)).length : s.kind === 'collect' || s.kind === 'sequence' || s.kind === 'align' ? st.got.length : st.n;
   }
   private ready(q: QuestDef) { const st = this.s.quests[q.id]; return st?.st === 1 && st.step >= q.steps.length && this.enough(q.take); }
   private stepText(q: QuestDef): string {
@@ -340,7 +383,7 @@ export class Rpg {
     }
     this.hud();
   }
-  private available(npc: string) { return QUESTS.find((q) => q.giver === npc && !this.s.quests[q.id] && this.meets(q.needs)); }
+  available(npc: string) { return QUESTS.find((q) => q.giver === npc && !this.s.quests[q.id] && this.meets(q.needs)); }
 
   /** first claim on a conversation: hand in a finished quest or play a `talk` step */
   async deliver(key: string): Promise<boolean> {
@@ -397,15 +440,29 @@ export class Rpg {
   }
   private turn = false;
   /** idle lines of NPCs defined in content */
-  lines(key: string): string[] | null { return NPCS.find((n) => n.key === key)?.lines.find((l) => this.meets(l.when))?.say ?? null; }
+  lines(key: string): string[] { return (NPCS.find((n) => n.key === key)?.lines ?? VILLAGERS[key] ?? []).find((l) => this.meets(l.when))?.say ?? ['……']; }
 
   private defeated(f: Foe) {
     this.gain(FOE_XP[f.kind as FoeKind]);
     for (let i = 0; i < this.stat('dewDrop'); i++) this.g.ctx.drop('dew', f.pos.x, f.pos.y + 0.5, f.pos.z);
+    for (const l of LOOT) if (l.foe === f.kind && Math.random() < l.chance) { this.give([{ item: l.item, n: 1 }]); this.g.ui.toast(ITEMS[l.item].name, `+1（共 ${this.has(l.item)}）`); }
     this.count((s) => (s.kind === 'defeat' && (s.foe === 'any' || s.foe === f.kind)) || (s.kind === 'elite' && this.elite?.foe === f && this.elite.id === s.elite));
     if (this.elite?.foe === f) { this.elite = null; this.g.hitStop(0.2); this.g.save(); }
   }
 
+  /** areas with a single way in: aim for the entrance while hero and goal are on different sides of it */
+  route(t: { x: number; z: number } | null): { x: number; z: number } | null {
+    if (!t) return t;
+    const p = this.g.player.pos;
+    for (const { zone, outer, inner } of PASSAGES) {
+      const here = zoneAt(p.x, p.z) === zone, there = zoneAt(t.x, t.z) === zone;
+      if (here === there) continue;
+      const [x, z] = here ? inner : outer, [ex, ez] = here ? outer : inner;
+      // close to the near end (or already on the way): head for the far end
+      return this.dist(x, z) < 3 || this.dist(ex, ez) < Math.hypot(ex - x, ez - z) ? { x: ex, z: ez } : { x, z };
+    }
+    return t;
+  }
   /** where the golden guide should point for the followed quest */
   target(): { x: number; z: number } | null {
     const q = this.tracked();
@@ -427,6 +484,7 @@ export class Rpg {
       case 'visit': return { x: s.at[0], z: s.at[1] };
       case 'talk': return this.g.npcs[s.npc].pos;
       case 'waystones': return near(this.stones.filter((w) => !this.s.stones.includes(w.def.id) && (!s.among || s.among.includes(w.def.id))).map((w) => w.pos));
+      case 'align': { const got = this.s.quests[q.id].got; return near(this.vanes.filter((v) => v.set === s.set && !got.includes(v.i)).map((v) => v.pos)); }
       case 'sequence': {
         const l = this.lamps.filter((x) => x.set === s.set), next = SEQUENCES[s.set].order[this.s.quests[q.id].got.length];
         // the riddle is the player's: show the place first, the answer only after two slips (or on the relaxed setting)
@@ -441,6 +499,8 @@ export class Rpg {
   offers(offer: Offer) {
     for (const l of this.loose) if (l.group.visible) offer(l.pos, 1.6, COLLECT[l.set].label, () => this.pickLoose(l));
     for (const l of this.lamps) { const c = this.riddle(l.set); if (c && !c.got.includes(l.i)) offer(l.pos, 1.6, `点亮莲灯 · ${l.name}`, () => this.touchLamp(l)); }
+    for (const v of this.vanes) { const c = this.riddle(v.set, 'align'); if (c && !c.got.includes(v.i)) offer(v.pos, 1.7, `转动${ALIGNS[v.set].label} · ${v.def.name}`, () => this.turnVane(v, c)); }
+    for (const d of this.glides) if (this.meets(d.def.needs)) offer(d.pos, 1.9, d.def.label, () => this.glide(d.def));
     for (const n of this.nodes) if (n.away <= 0) offer(n.pos, 1.3, n.label, () => this.gather(n));
     for (const w of this.stones) offer(w.pos, 1.9, this.s.stones.includes(w.def.id) ? '路石 · 远行' : '唤醒路石', () => this.touchStone(w));
   }
@@ -458,15 +518,15 @@ export class Rpg {
     this.progress();
     g.save();
   }
-  /** progress of the quest that is asking for this lamp set right now */
-  private riddle(set: string): QuestState | null {
-    for (const q of QUESTS) { const s = this.step(q); if (s?.kind === 'sequence' && s.set === set) return this.s.quests[q.id]; }
+  /** progress of the quest that is asking for this set of lamps or vanes right now */
+  private riddle(set: string, kind: 'sequence' | 'align' = 'sequence'): QuestState | null {
+    for (const q of QUESTS) { const s = this.step(q); if (s?.kind === kind && s.set === set) return this.s.quests[q.id]; }
     return null;
   }
-  private lampLit(l: Lamp): boolean {
-    const c = this.riddle(l.set);
+  private lampLit(l: { set: string; i: number }, kind: 'sequence' | 'align' = 'sequence'): boolean {
+    const c = this.riddle(l.set, kind);
     if (c) return c.got.includes(l.i);
-    return QUESTS.some((q) => { const st = this.s.quests[q.id], i = q.steps.findIndex((s) => s.kind === 'sequence' && s.set === l.set); return i >= 0 && !!st && (st.st === 2 || st.step > i); });
+    return QUESTS.some((q) => { const st = this.s.quests[q.id], i = q.steps.findIndex((s) => s.kind === kind && s.set === l.set); return i >= 0 && !!st && (st.st === 2 || st.step > i); });
   }
   private touchLamp(l: Lamp) {
     const { g } = this, c = this.riddle(l.set)!, q = SEQUENCES[l.set];
@@ -487,6 +547,58 @@ export class Rpg {
     g.ui.toast(`${q.label} · ${l.name}`, `${c.got.length}/${q.order.length}`);
     if (c.got.length === q.order.length) this.slips = 0;
     this.progress();
+    g.save();
+  }
+  private turnVane(v: Vane, c: QuestState) {
+    const { g } = this;
+    g.player.face(v.pos.x, v.pos.z);
+    g.player.act('interact', 0.4);
+    v.dir++;
+    g.audio.play('blockPush', { volume: 0.5, pitch: 1.5 });
+    if (v.dir % 4 !== v.def.want) { g.ui.toast(`${v.def.name}标`, `现在望${DIRS[v.dir % 4]}`); return; }
+    c.got.push(v.i);
+    g.audio.play('rune', { pitch: 1.1 + c.got.length * 0.1 });
+    g.fx.burst('glow', v.pos.x, v.pos.y + 2.1, v.pos.z, 14, { color: GOLD, speed: 1.4, up: 1.2, life: 1.2 });
+    g.ui.toast(`${v.def.name}标望${DIRS[v.def.want]}，锁住了`, `${c.got.length}/${ALIGNS[v.set].nodes.length}`);
+    this.progress();
+    g.save();
+  }
+  /** hang on to the kite and sail down; the interact or roll key hurries the trip */
+  private async glide(def: (typeof GLIDES)[number]) {
+    const { g } = this, p = g.player;
+    if (g.enemies.threat(6.5) > 0) { await g.talk(g.say(undefined, '附近还有危险，先别急着起飞。')); return; }
+    let to = '';
+    await this.menu({ title: def.label, sub: () => '风往哪儿吹？', entries: () => def.to.map((t) => ({ id: t.id, label: t.name })), pick: (e) => { to = e.id; return true; } });
+    const dest = def.to.find((t) => t.id === to);
+    if (!dest) return;
+    const a = p.pos.clone(), b = this.free(dest.at, 0.4), d = Math.hypot(b.x - a.x, b.z - a.z), dur = 2 + d / 12, kite = buildKite(0xe8a23a, 0x3f8fa8, 1.5);
+    g.busy = p.locked = p.aloft = true;
+    g.ui.prompt(null);
+    p.state = 'free';
+    p.facing = Math.atan2(b.x - a.x, b.z - a.z);
+    kite.group.rotation.set(-0.95, p.facing + Math.PI, 0, 'YXZ');
+    g.root.add(kite.group);
+    g.audio.play('windBlade', { pitch: 0.7 });
+    g.cam.setZoomBias(7);
+    g.ui.toast('乘风而下', `${g.ui.key('interact')}：飞快些`);
+    for (let k = 0, last = g.time, fast = false; k < 1;) {
+      await g.wait(0.001);
+      fast ||= k > 0.05 && (g.input.pressed('interact') || g.input.pressed('roll'));
+      k = Math.min(1, k + ((g.time - last) / dur) * (fast ? 3 : 1));
+      last = g.time;
+      const e = k * k * (3 - 2 * k), y = a.y + (b.y - a.y) * e + Math.sin(Math.PI * Math.min(1, k * 1.02)) * 5.5;
+      p.pos.set(a.x + (b.x - a.x) * e, Math.max(y, k < 0.9 ? heightAt(a.x + (b.x - a.x) * e, a.z + (b.z - a.z) * e) + 1.5 * Math.min(1, k * 8, (1 - k) * 8) : y), a.z + (b.z - a.z) * e);
+      kite.group.position.set(p.pos.x, p.pos.y + 1.75, p.pos.z);
+      kite.group.rotation.z = Math.sin(g.time * 2) * 0.08;
+      kite.flap(g.time);
+    }
+    g.root.remove(kite.group);
+    p.aloft = false;
+    p.teleport(b.x, b.z);
+    g.fx.burst('dust', b.x, b.y + 0.1, b.z, 8, { color: 0xd9cdb6, speed: 1.6, up: 0.6, size: 0.45 });
+    g.audio.play('roll');
+    g.cam.setZoomBias(0);
+    g.busy = p.locked = false;
     g.save();
   }
   private gather(n: Node) {
@@ -545,7 +657,7 @@ export class Rpg {
     const e = steps.find(({ s }) => s?.kind === 'elite')?.s;
     if (e?.kind === 'elite' && !this.elite && !this.g.busy) {
       const d = ELITES[e.elite], at = this.free(d.at, 0.9, true), foe = this.g.enemies.elite(at.x, at.z, d);
-      foe.onBrood = () => { for (let i = 0; i < d.brood; i++) { const p = this.free([foe.pos.x + 2.4 * (i % 2 ? 1 : -1), foe.pos.z + 1.6], 0.4, true); this.g.enemies[d.style === 'leaper' ? 'mirefrog' : 'thornling'](p.x, p.z, true); } this.g.ui.toast(d.broodSay); };
+      foe.onBrood = () => { for (let i = 0; i < d.brood; i++) { const p = this.free([foe.pos.x + 2.4 * (i % 2 ? 1 : -1), foe.pos.z + 1.6], 0.4, true); this.g.enemies[BROOD[d.style]](p.x, p.z, true); } this.g.ui.toast(d.broodSay); };
       this.elite = { id: e.elite, foe };
       this.g.sfx('enemyWindup', at, 1, 0.5);
       this.g.fx.burst('dust', at.x, at.y + 0.2, at.z, 16, { color: 0x9a8a70, speed: 2.4, up: 1.4, size: 0.6 });
@@ -554,11 +666,13 @@ export class Rpg {
   /** after a rest: plants are back, and so are the ordinary foes the hero is not standing next to */
   rested() {
     for (const n of this.nodes) n.away = 0;
-    for (const f of this.field) if (f.foe.gone && this.dist(...SPAWNS[f.i].at) > 12) { f.foe = this.spawn(f.i); f.gone = 0; }
+    for (const f of this.field) if (f.foe?.gone && this.dist(...SPAWNS[f.i].at) > 12) { f.foe = this.spawn(f.i); f.gone = 0; }
   }
   update(dt: number) {
     const { g } = this, p = g.player, t = g.time;
     this.guardT -= dt;
+    this.evadeCd -= dt;
+    if (this.gust > 0 && (this.gust -= dt) > 0 && Math.random() < dt * 14) g.fx.burst('glow', p.pos.x, p.pos.y + 0.5, p.pos.z, 1, { color: 0xbfe6f2, speed: 0.8, up: 0.9, size: 0.12, life: 0.5 });
     if (this.speedT > 0 && (this.speedT -= dt) <= 0) { this.apply(); g.ui.toast('疾风散了'); }
     this.refresh();
     // "visit" steps
@@ -583,13 +697,19 @@ export class Rpg {
       w.halo.material.opacity = w.k * (0.34 + 0.06 * Math.sin(t * 2.2 + w.pos.z));
     }
     for (const l of this.lamps) { const k = this.lampLit(l) ? 1 : 0; if (Math.abs(k - l.k) > 0.002) l.setLit((l.k += (k - l.k) * Math.min(1, dt * 3))); }
+    for (const v of this.vanes) {
+      const lit = this.lampLit(v, 'align');
+      if (lit && v.dir % 4 !== v.def.want) v.dir = v.shown = v.def.want; // a loaded journey
+      if (Math.abs(v.dir - v.shown) > 0.001) v.setDir((v.shown += (v.dir - v.shown) * Math.min(1, dt * 7)));
+      if (Math.abs((lit ? 1 : 0) - v.k) > 0.002) v.setLit((v.k += ((lit ? 1 : 0) - v.k) * Math.min(1, dt * 3)));
+    }
     for (const s of SCENERY) g.world.scenery[s.id]?.(this.meets(s.when));
     // a hunt must never run dry: when nobody of the wanted kind is left, their spots fill again without the usual wait
     const hunted = QUESTS.map((q) => this.step(q)).find((s) => s?.kind === 'defeat' && !g.enemies.list.some((f) => f.alive && (s.foe === 'any' || f.kind === s.foe)));
     this.lonelyT = hunted ? this.lonelyT + dt : 0;
-    if (hunted?.kind === 'defeat' && this.lonelyT > 4) for (const f of this.field) if (f.foe.gone && (hunted.foe === 'any' || SPAWNS[f.i].foe === hunted.foe) && this.dist(...SPAWNS[f.i].at) > 5) { f.foe = this.spawn(f.i); f.gone = 0; }
+    if (hunted?.kind === 'defeat' && this.lonelyT > 4) for (const f of this.field) if (f.foe?.gone && (hunted.foe === 'any' || SPAWNS[f.i].foe === hunted.foe) && this.dist(...SPAWNS[f.i].at) > 5) { f.foe = this.spawn(f.i); f.gone = 0; }
     for (const l of this.loose) if (l.group.visible) (l.group.children[1] as THREE.Sprite).material.opacity = 0.6 + 0.2 * Math.sin(t * 3);
-    for (const f of this.field) if (f.foe.gone && (f.gone += dt) > RESPAWN_SEC && this.dist(...SPAWNS[f.i].at) > 26) { f.foe = this.spawn(f.i); f.gone = 0; }
+    for (const f of this.field) if (!f.foe) { if (this.meets(SPAWNS[f.i].when)) f.foe = this.spawn(f.i); } else if (f.foe.gone && (f.gone += dt) > RESPAWN_SEC && this.dist(...SPAWNS[f.i].at) > 26) { f.foe = this.spawn(f.i); f.gone = 0; }
     // relaxed difficulty: leaves grow back out of combat
     this.calm = g.enemies.threat(9) > 0 || p.state === 'hurt' ? 0 : this.calm + dt;
     if (this.difficulty.regenEvery && this.calm > 3 && p.health > 0 && p.health < p.maxHealth) { if ((this.regen += dt) >= this.difficulty.regenEvery) { this.regen = 0; p.health++; g.syncHud(); } } else this.regen = 0;
@@ -633,7 +753,7 @@ export class Rpg {
     if (d) {
       // unknown ids are dropped, so removing or renaming content never breaks an old save
       s.bag = num(d.bag, Object.keys(ITEMS));
-      s.xp = Math.max(0, Math.floor(+(d.xp ?? 0)) || 0);
+      s.xp = clamp(Math.floor(+(d.xp ?? 0)) || 0, 0, LEVELS[LEVELS.length - 1]);
       s.talents = {};
       for (const t of TALENTS) { const r = clamp(Math.floor(+(d.talents?.[t.id] ?? 0)) || 0, 0, t.max); if (r) s.talents[t.id] = r; }
       s.quick = ITEMS[d.quick ?? '']?.use ? d.quick! : 'salve';

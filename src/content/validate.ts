@@ -2,8 +2,9 @@
 import type { Cond, Stack } from './types';
 import { ITEMS, SERVICES } from './items';
 import { QUESTS } from './quests';
-import { COLLECT, ELITES, GATHER, NPCS, SCENERY, SEQUENCES, SPAWNS, WAYSTONES } from './places';
-import { DEFAULT_DIFFICULTY, DIFFICULTIES, LEVELS, TALENTS } from './growth';
+import { ALIGNS, COLLECT, ELITES, GATHER, GLIDES, NPCS, PASSAGES, SCENERY, SEQUENCES, SPAWNS, WAYSTONES } from './places';
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, LEVELS, LOOT, TALENTS } from './growth';
+import { AREAS, OBJECTIVES, VILLAGERS } from './story';
 
 /** villagers placed by the engine itself (Game.populate) */
 export const CORE_NPCS = ['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist'];
@@ -27,7 +28,7 @@ export function validateContent(): string[] {
   unique(TALENTS.map((t) => t.id), '心得');
 
   // what can be obtained at all, so no quest asks for something that does not exist in the world
-  const source = new Set<string>(GATHER.map((g) => g.item));
+  const source = new Set<string>([...GATHER.map((g) => g.item), ...LOOT.map((l) => l.item)]);
   SERVICES.forEach((s) => { s.shop?.forEach((x) => source.add(x.item)); s.craft?.forEach((x) => source.add(x.make)); });
   for (const q of QUESTS) {
     const w = `任务 ${q.id}`;
@@ -50,6 +51,7 @@ export function validateContent(): string[] {
         need(s.count <= (s.among ?? WAYSTONES).length, `${at}: 路石不够`);
       }
       if (s.kind === 'sequence') need(!!SEQUENCES[s.set], `${at}: SEQUENCES 里没有 "${s.set}"`);
+      if (s.kind === 'align') need(!!ALIGNS[s.set], `${at}: ALIGNS 里没有 "${s.set}"`);
       if (s.kind === 'defeat' && s.foe !== 'any') need(SPAWNS.some((v) => v.foe === s.foe) || s.foe === 'beetle', `${at}: "${s.foe}" 没有刷怪点`);
     });
     // prerequisites must not loop
@@ -62,7 +64,7 @@ export function validateContent(): string[] {
     need(npcs.has(s.npc), `${w}: 角色不存在`);
     cond(s.needs, w);
     s.shop?.forEach((x) => { item(x.item, w); need((ITEMS[x.item]?.sell ?? 0) < x.price * 0.8, `${w}: ${x.item} 可以倒卖赚差价`); });
-    s.craft?.forEach((r) => { item(r.make, w); stacks(r.from, w); });
+    s.craft?.forEach((r) => { item(r.make, w); stacks(r.from, w); r.from.forEach((x) => need(source.has(x.item), `${w}: 材料 ${x.item} 没有获得途径`)); });
   }
   for (const n of NPCS) { spot(n.at, `角色 ${n.key}`); need(n.lines.length > 0 && !n.lines[n.lines.length - 1].when, `角色 ${n.key}: 最后一条对白必须没有条件（兜底）`); n.lines.forEach((l) => cond(l.when, `角色 ${n.key}`)); }
   for (const g of GATHER) { item(g.item, '采集点'); g.at.forEach((p) => spot(p, `采集点 ${g.item}`)); }
@@ -72,10 +74,20 @@ export function validateContent(): string[] {
     unique(q.nodes.map((n) => n.id), `机关 ${k}`);
     need(q.order.length > 1 && q.order.every((id) => q.nodes.some((n) => n.id === id)) && new Set(q.order).size === q.order.length, `机关 ${k}: order 必须由 nodes 里不重复的 id 组成`);
   }
+  for (const [k, a] of Object.entries(ALIGNS)) {
+    unique(a.nodes.map((n) => n.id), `风标 ${k}`);
+    a.nodes.forEach((n) => { spot(n.at, `风标 ${k}`); need([n.from, n.want].every((d) => Number.isInteger(d) && d >= 0 && d < 4), `风标 ${k}/${n.id}: 方向必须是 0–3`); need(n.from !== n.want, `风标 ${k}/${n.id}: 一开始就已经转对了`); });
+  }
+  for (const v of PASSAGES) { need(v.zone in AREAS, `通道 ${v.zone}: AREAS 里没有这个区域`); spot(v.outer, `通道 ${v.zone}`); spot(v.inner, `通道 ${v.zone}`); }
+  for (const v of GLIDES) { cond(v.needs, `滑翔 ${v.label}`); spot(v.at, `滑翔 ${v.label}`); unique(v.to.map((t) => t.id), `滑翔 ${v.label}`); v.to.forEach((t) => spot(t.at, `滑翔 ${v.label}/${t.id}`)); }
+  for (const l of LOOT) { item(l.item, `掉落 ${l.foe}`); need(l.chance > 0 && l.chance <= 1, `掉落 ${l.foe}: chance 应在 0–1 之间`); }
+  for (const k of CORE_NPCS) { const l = VILLAGERS[k] ?? []; need(l.length > 0 && !l[l.length - 1].when, `角色 ${k}: 最后一条对白必须没有条件（兜底）`); l.forEach((x) => cond(x.when, `角色 ${k}`)); }
+  need(!OBJECTIVES[OBJECTIVES.length - 1].when, '主线目标: 最后一条必须没有条件（兜底）');
+  OBJECTIVES.forEach((o) => cond(o.when, '主线目标'));
   for (const s of SCENERY) cond(s.when, `景物 ${s.id}`);
   for (const w of WAYSTONES) spot(w.at, `路石 ${w.id}`);
   for (const [k, e] of Object.entries(ELITES)) spot(e.at, `精英 ${k}`);
-  for (const s of SPAWNS) spot(s.at, `刷怪点 ${s.foe}`);
+  for (const s of SPAWNS) { spot(s.at, `刷怪点 ${s.foe}`); cond(s.when, `刷怪点 ${s.foe}`); }
   need(LEVELS.every((v, i) => i === 0 || v > LEVELS[i - 1]), '等级经验必须递增');
   need(TALENTS.reduce((a, t) => a + t.max, 0) === LEVELS.length, '心得总级数应等于可升的级数，避免点数剩余或不够');
   need(DIFFICULTIES.some((d) => d.id === DEFAULT_DIFFICULTY), '默认难度不存在');

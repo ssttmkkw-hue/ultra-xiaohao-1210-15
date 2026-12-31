@@ -59,6 +59,8 @@ export class Player {
   dash = 0;
   /** the current swing is that thrust */
   dashing = false;
+  /** hanging from the kite: the flight script owns the position, ground and walls do not matter */
+  aloft = false;
   /** pose held while under scripted control (fishing, sitting) */
   pose: Anim | null = null;
   poseT = 0;
@@ -153,6 +155,7 @@ export class Player {
 
   update(dt: number, input: Input) {
     this.time += dt;
+    if (this.aloft) { this.vel.set(0, 0, 0); this.wade = this.speed = 0; this.lastAnim = 'cheer'; this.lastAnimT = 0.25; this.sync(dt); return; }
     const ph = this.physics;
     let mx = 0, mz = 0;
     if (!this.locked) { mx = input.moveX; mz = -input.moveY; }
