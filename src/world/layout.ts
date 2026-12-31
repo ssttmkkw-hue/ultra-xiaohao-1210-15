@@ -11,6 +11,7 @@
 //   south (+z)              south road (start 0,40)
 //
 import * as THREE from 'three';
+import { COLLECT, ELITES, WAYSTONES } from '../content/places';
 import { fbm2, vnoise2, ridged2, clamp, lerp, smoothstep } from '../core/noise';
 
 export const SIZE = 128;
@@ -514,6 +515,10 @@ const CLEARED: Array<[number, number, number, number, number]> = [
   [SITES.camp.x, SITES.camp.y, 3.6, 9.5, 5], [SITES.circle.x, SITES.circle.y, 4.4, 6.4, 1.2], [SITES.ring.x, SITES.ring.y, 3.6, 8, 3],
   ...ECHO_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 1.5, 6.0, 4.2]),
   ...CHICK_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 0.8, 5.2, 3.8]),
+  // content sites keep themselves readable: an arena without crowns for named foes, a gap around waystones and quest objects
+  ...Object.values(ELITES).map((e): [number, number, number, number, number] => [e.at[0], e.at[1], 3.2, 8.5, 3.5]),
+  ...WAYSTONES.map((w): [number, number, number, number, number] => [w.at[0], w.at[1], 1.4, 4.5, 3.0]),
+  ...Object.values(COLLECT).flatMap((c) => c.at).map(([x, z]): [number, number, number, number, number] => [x, z, 1.0, 4.5, 3.0]),
 ];
 export const cleared = (x: number, z: number, tree = false) => CLEARED.some(([cx, cz, r, rt, south]) => Math.hypot(x - cx, z - cz - (tree ? south : 0)) < (tree ? rt : r));
 

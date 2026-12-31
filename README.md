@@ -13,6 +13,7 @@
 | ![面包房](docs/screenshots/bakery.jpg) | ![复苏的心泉](docs/screenshots/spring.jpg) |
 | ![月夜的苔溪村](docs/screenshots/night.jpg) | ![黄昏的湖边营地](docs/screenshots/camp.jpg) |
 | ![栈桥垂钓](docs/screenshots/fishing.jpg) | ![旅行手记](docs/screenshots/journal.jpg) |
+| ![盘根老棘](docs/screenshots/oldthorn.jpg) | ![行囊](docs/screenshots/bag.jpg) |
 
 （截图为无头浏览器软件渲染的实机画面，更多见 `docs/screenshots/`。）
 
@@ -24,6 +25,7 @@ npm run dev        # 开发：http://localhost:5173
 npm run build      # 打包到 dist/（纯静态，可直接部署到任意静态托管）
 npm run preview    # 本地预览打包结果
 npm run typecheck  # TypeScript 检查
+npm run check:content  # 检查内容数据表
 ```
 
 需要支持 WebGL2 的浏览器（桌面 Chrome / Edge / Firefox / Safari 16+，移动端 Chrome / Safari）。
@@ -36,6 +38,8 @@ npm run typecheck  # TypeScript 检查
 | 挥剑（可三连） | 空格 / J / Z | A / X | 「斩」 |
 | 翻滚（带无敌帧） | Shift / K / X | B / RB | 「闪」 |
 | 互动（交谈、开箱、点灯、阅读） | E / F / Enter | Y | 「触」 |
+| 使用快捷药品 | Q | LB | 「药」 |
+| 行囊（物品 / 心得 / 指引） | B / I | LT | 「囊」 |
 | 旅行手记 | Tab / M | Back | 暂停菜单里「翻开旅行手记」 |
 | 钓鱼 | 挥剑或互动键提竿；按住收线，松开放线；翻滚键收竿 | 同左 | 同左 |
 | 暂停 / 设置（画质、音量） | Esc / P | Start | 右上「Ⅱ」 |
@@ -60,6 +64,9 @@ npm run typecheck  # TypeScript 检查
 - **钓鱼**：栈桥和营地湖岸两处钓点，六种鱼按时辰出没，手记里会留下最大尺寸。
 - **回音石**：八块石头散落在山谷各处，用剑敲响，各有一个音。全部敲响后学会「风刃」，连斩第三击会放出旋风。
 - **三处新地点**：湖南岸的旅人营地、东北花甸的石环、西南林中的蘑菇圈。
+- **行商的归途**：见过长老后，和村口的行商阿禾说话，开始五个相连的任务。途中会开放商店、调药、精英「盘根老棘」，以及可以快速往来的五块路石。
+- **成长**：击败敌人和完成任务获得经验，每升一级恢复全部叶子并领悟一项心得，最终可以全部点满。
+- **新手友好**：金色指引指向当前目标（行囊里可切换，暂停菜单可关闭）；暂停菜单可随时改为「悠闲」难度。
 - **自动存档**：进度存在浏览器本地（localStorage），标题画面可「继续旅程」或「新的旅程」；清除浏览器数据会一并清掉存档。读档时普通敌人会重新出现，未打完的守卫战会从头开始。
 
 ## 技术概览
@@ -70,15 +77,16 @@ npm run typecheck  # TypeScript 检查
 | `src/world/layout.ts` | 手工设计的世界布局：高度场、道路坡道、溪流、湖盆、崖线、区域 |
 | `src/world/` | 地形混合着色、实例化草、树 / 岩石 / 建筑 / 遗迹生成器、水与瀑布、环境生命（蝴蝶、落叶、炊烟、光柱、鱼） |
 | `src/render/` | 渲染管线：HDR + MSAA → SSAO → Bloom → 移轴景深 / 云影 / 空气透视 / ACES / 调色 |
-| `src/game/` | 输入（键盘 / 手柄 / 触屏）、碰撞、相机、主角与动画、道具、村民 / 动物 / 敌人、任务与过场；`extras.ts` 支线与钓鱼，`content.ts` 支线文本与鱼类数据，`beetle.ts` 岩甲虫 |
+| `src/game/` | 输入（键盘 / 手柄 / 触屏）、碰撞、相机、主角与动画、道具、村民 / 动物 / 敌人、任务与过场；`extras.ts` 支线与钓鱼，`content.ts` 支线文本与鱼类数据，`beetle.ts` 岩甲虫；`rpg.ts` 数据驱动的任务 / 物品 / 成长引擎 |
+| `src/content/` | 纯数据内容表：任务、物品、商店、角色、地点、成长；做法见 [RPG 模板经验](docs/RPG模板经验.md) |
 | `src/audio/audio.ts` | 全程序化音频：环境声层、分地表脚步、音效、生成式音乐 |
 | `src/ui/ui.ts` | DOM HUD：标题、叶片生命、符文、提示、对话、暂停设置、触控 |
-| `tools/` | `shot.cjs` 无头截图；`sim.cjs` 无头主线测试（可达性 + 完整通关脚本）；`sim-extras.cjs` 支线与存档测试 |
-| `docs/` | [美术圣经](docs/ART_BIBLE.md) · [资源与授权记录](docs/ASSETS.md) · [外部美术资源申请单](docs/ART_REQUESTS.md) |
+| `tools/` | `shot.cjs` 无头截图；`sim.cjs` 无头主线测试（可达性 + 完整通关脚本）；`sim-extras.cjs` 支线与存档测试；`sim-rpg.cjs` 任务链、成长与旧存档测试；`check-content.mjs` 内容检查 |
+| `docs/` | [美术圣经](docs/ART_BIBLE.md) · [资源与授权记录](docs/ASSETS.md) · [外部美术资源申请单](docs/ART_REQUESTS.md) · [RPG 模板经验](docs/RPG模板经验.md) · [每轮进展](docs/每轮进展.md) |
 
 开发辅助：
 - `dev.html?asset=<模块>:<名称>`：单资产预览（如 `buildings:elder`、`creatures:guardian`、`character:heroPoses`）。
-- 主页面调试参数：`?auto=1` 跳过标题，`&pos=x,z[,朝向]` 出生点，`&runes=3` 直接持有符文，`&gate=1` 开门，`&restore=1` 复苏后状态，`&lit=1` 点亮灯火，`&tod=1|2` 黄昏 / 月夜，`&extras=1` 开启全部委托，`&q=low|medium|high` 画质，`&view=x,z,dist` 自由取景，`&act=attack@0.1,roll@0.6` 脚本化按键，`&move=x,y` 持续移动，`&pre=秒` 先快进模拟，`&frames=N` 渲染 N 帧后定格（截图用）。
+- 主页面调试参数：`?auto=1` 跳过标题，`&pos=x,z[,朝向]` 出生点，`&runes=3` 直接持有符文，`&gate=1` 开门，`&restore=1` 复苏后状态，`&lit=1` 点亮灯火，`&tod=1|2` 黄昏 / 月夜，`&extras=1` 开启全部委托，`&rpg=1` 填满行囊并点亮部分路石，`&q=low|medium|high` 画质，`&view=x,z,dist` 自由取景，`&act=attack@0.1,roll@0.6` 脚本化按键，`&move=x,y` 持续移动，`&pre=秒` 先快进模拟，`&frames=N` 渲染 N 帧后定格（截图用）。
 - `node tools/shot.cjs <url> <out.png> [宽] [高]`：无头截图（`TOUCH=1` 模拟触屏设备）；`node tools/sim.cjs`：无头跑通整条主线（`QUICK=1` 只验证结局演出）；`node tools/sim-extras.cjs`：跑通全部支线、存档与读档。带 `auto` / `view` 参数时不会读写存档。
 
 ## 画质与性能
@@ -95,6 +103,7 @@ npm run typecheck  # TypeScript 检查
 | 类型检查 / 打包 | `npm run typecheck`、`npm run build` | 通过 |
 | 主线可通关 | `node tools/sim.cjs`：无头浏览器驱动真实游戏逻辑，从村口走到结局（对话、清怪、取三符文、开门、推石机关、Boss 战、复苏演出、结局后自由行动），并用洪泛检查各关键地点的可达性 | 通过 |
 | 支线与存档 | `node tools/sim-extras.cjs`：四份委托、甲虫、回音石、风刃、六种鱼（脚本代打）、歇息换时辰、存档后刷新页面读回并逐项比对、重新开始的二次确认 | 通过 |
+| 任务链与成长 | `node tools/sim-rpg.cjs`：五个任务从接取到交付、精英战、采集 / 调药 / 买卖 / 心得、远行、难度、内容可达性、存档读回与旧存档兼容 | 通过 |
 | 画面 | `tools/shot.cjs` 在无头 Chromium（SwiftShader 软件渲染）下逐区域截图并人工审查、多轮迭代 | 见 `docs/screenshots/` |
 | 触屏布局 | 触屏设备模拟截图（虚拟摇杆 / 按键 / 竖屏提示） | 布局正常 |
 | **真机帧率** | 开发环境没有 GPU，只能软件渲染 | **未实测**——靠三档画质 + 像素预算 + 自动降档兜底 |

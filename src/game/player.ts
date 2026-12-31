@@ -49,6 +49,10 @@ export class Player {
   swingId = 0;
   wade = 0;
   pushing = 0;
+  /** growth / tea / difficulty modifiers, owned by the rpg layer */
+  speedMul = 1;
+  rollCdCut = 0;
+  hurtInvuln = 1.2;
   /** pose held while under scripted control (fishing, sitting) */
   pose: Anim | null = null;
   poseT = 0;
@@ -111,7 +115,7 @@ export class Player {
     const l = Math.hypot(dx, dz) || 1;
     dx /= l; dz /= l;
     this.knock.set(dx * knock, dz * knock);
-    this.invuln = 1.2;
+    this.invuln = this.hurtInvuln;
     this.buffered = false;
     this.swordActive = false;
     if (this.health <= 0) {
@@ -150,7 +154,7 @@ export class Player {
     this.stateT += dt;
     this.swordActive = false;
     this.wade = clamp(ph.wadeDepth(this.pos.x, this.pos.z) / 0.6);
-    const maxSpeed = RUN * (1 - this.wade * 0.42);
+    const maxSpeed = RUN * this.speedMul * (1 - this.wade * 0.42);
     let targetVX = 0, targetVZ = 0, accel = 30;
     let anim: Anim = 'none', animT = 0;
     let turnTarget: number | null = ml > 0.1 ? Math.atan2(mx, mz) : null;
@@ -170,7 +174,7 @@ export class Player {
       this.state = 'roll';
       this.stateT = 0;
       this.stateDur = ROLL_DUR;
-      this.rollCd = ROLL_DUR + 0.18;
+      this.rollCd = ROLL_DUR + 0.18 - this.rollCdCut;
       if (ml > 0.1) { this.rollDir.set(mx / ml, mz / ml); this.facing = Math.atan2(mx, mz); }
       else this.rollDir.set(Math.sin(this.facing), Math.cos(this.facing));
       this.invuln = Math.max(this.invuln, 0.36);

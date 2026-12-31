@@ -160,6 +160,12 @@ export class Extras {
     return new THREE.Vector3(x, heightAt(x, z), z);
   }
 
+  /** a villager with an errand nobody has taken yet */
+  hasNews(key: string): boolean {
+    const s = this.s;
+    return this.g.f.metElder && ((key === 'herbalist' && !s.herb) || (key === 'child' && !s.chick) || (key === 'smith' && !s.smith) || (key === 'fisher' && !s.rod));
+  }
+
   // ================================================================ day & night
   get night() { return this.s.tod === 2; }
   private async rest(camp: boolean, at: Vec) {
@@ -178,6 +184,7 @@ export class Extras {
     this.setTime(((this.s.tod + 1) % 3) as TimeOfDay);
     p.health = Math.min(p.maxHealth, p.health + (camp ? 99 : 1));
     g.syncHud();
+    g.rpg.rested();
     await g.wait(0.5);
     void g.ui.fade(0, 1.3);
     g.ui.showArea(...TIME_NAMES[this.s.tod]);
@@ -702,6 +709,7 @@ a *= smoothstep(0.0, 0.08, uK) * (1.0 - smoothstep(0.6, 1.0, uK)); gl_FragColor 
     if (s.smith) q.push({ title: '星铁之刃', text: s.smith === 2 ? '剑刃映着星光。' : `引岩甲虫撞翻自己，取下星铁矿。另需 ${HONE_COST} 颗露珠。`, count: s.smith === 1 ? `${Math.min(s.ore, ORE_NEEDED)}/${ORE_NEEDED}` : '', done: s.smith === 2 });
     if (s.rod) { const n = s.fish.filter((x) => x > 0).length; q.push({ title: '镜湖鱼谱', text: s.fishDone ? '老蓑说，该轮到你教别人了。' : n === FISH.length ? '去告诉渔翁老蓑。' : '在栈桥或湖边营地垂钓。天色不同，鱼也不同。', count: s.fishDone ? '' : `${n}/${FISH.length}`, done: s.fishDone }); }
     if (this.echoCount) q.push({ title: '八声回音', text: s.wind ? '第三击会放出风刃。' : '用剑敲响山谷里的每一块回音石。', count: s.wind ? '' : `${this.echoCount}/${ECHOES.length}`, done: s.wind });
+    q.push(...this.g.rpg.journal());
     return { time: TIME_NAMES[s.tod][0], quests: q, echoes: s.echoes, hints: s.hints, fish: s.fish };
   }
   load(d: Partial<ExtrasSave>) {

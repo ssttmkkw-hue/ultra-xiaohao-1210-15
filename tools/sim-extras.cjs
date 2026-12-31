@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 
 (async () => {
   const base = process.argv[2] || 'http://127.0.0.1:5174/';
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const ctx = await browser.newContext({ viewport: { width: 320, height: 180 } });
   const page = await ctx.newPage();
   const errors = [];
@@ -158,13 +158,15 @@ const { chromium } = require('playwright');
   await page.reload({ waitUntil: 'load' });
   await ready();
   await page.waitForTimeout(600);
-  await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(500);
+  // software rendering can take a second per frame: hold / wait until the game has really seen each key
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => window.__game.ui.titleChoice === 1, null, { timeout: 15000 });
+  await page.keyboard.up('ArrowDown');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => window.__game.wipeAsked || window.__game.mode === 'play', null, { timeout: 15000 });
   check('new game asks first', await page.evaluate(() => window.__game.mode === 'title' && !!localStorage.getItem('mossbrook.save')), await page.evaluate(() => document.querySelectorAll('.title .choice')[1].textContent));
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(1200);
+  await page.waitForFunction(() => window.__game.mode === 'play', null, { timeout: 15000 }).catch(() => {});
   check('new game starts clean', await page.evaluate(() => window.__game.mode === 'play' && !window.__game.f.metElder && !localStorage.getItem('mossbrook.save')));
 
   if (errors.length) { failed++; console.log('ERRORS:\n' + errors.join('\n')); }

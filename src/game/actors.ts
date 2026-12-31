@@ -12,6 +12,7 @@ import { clamp } from '../core/noise';
 import { heightAt, waterDepthAt, WATER } from '../world/layout';
 import { addRipple } from '../world/water';
 import type { Sfx } from '../audio/audio';
+import type { EliteDef, FoeKind } from '../content/types';
 
 const TAU = Math.PI * 2;
 const angDiff = (a: number, b: number) => {
@@ -241,6 +242,7 @@ export abstract class Foe {
   flash = 0;
   gone = false;
   lastSwing = -1;
+  abstract readonly kind: FoeKind;
   protected kb = new THREE.Vector2();
   protected time = Math.random() * 10;
   constructor(protected ctx: Ctx) {}
@@ -263,19 +265,27 @@ export abstract class Foe {
   abstract hit(dmg: number, fromX: number, fromZ: number): boolean;
 }
 
-class Thornling extends Foe {
+export class Thornling extends Foe {
+  readonly kind: FoeKind;
+  readonly maxHp: number;
+  /** elite: lunges left in the current chain, and broods already called */
+  private chain = 0;
+  private broods = 0;
+  onBrood: () => void = () => {};
   private dir = new THREE.Vector2();
   private pause = 1;
   private hopDist = 1;
   private hopSfx = false;
   private struck = false;
-  constructor(ctx: Ctx, x: number, z: number, sprout: boolean) {
+  constructor(ctx: Ctx, x: number, z: number, sprout: boolean, private elite?: EliteDef) {
     super(ctx);
+    this.kind = elite ? 'elite' : 'thornling';
     this.cr = createThornling();
     this.pos.set(x, heightAt(x, z), z);
     this.home.copy(this.pos);
-    this.radius = 0.32;
-    this.hp = 2;
+    this.radius = 0.32 * (elite?.scale ?? 1);
+    this.hp = this.maxHp = elite?.hp ?? 2;
+    if (elite) this.cr.group.scale.setScalar(elite.scale);
     this.facing = rand(0, TAU);
     ctx.root.add(this.cr.group);
     if (sprout) this.set('spawn');
@@ -293,12 +303,12 @@ class Thornling extends Foe {
     let anim = this.state, st = this.t, sp = 0, mvx = 0, mvz = 0;
     switch (this.state) {
       case 'spawn': st = Math.min(1, this.t / 0.8); if (this.t >= 0.8) this.set('idle'); break;
-      case 'rest': anim = 'idle'; if (this.t > 0.75) this.set('idle'); break;
+      case 'rest': anim = 'idle'; if (this.t > (this.elite?.rest ?? 0.75)) this.set('idle'); else if (this.elite && Math.random() < dt * 6) ctx.fx.burst('spark', this.pos.x + rand(-0.5, 0.5), this.pos.y + 1.5, this.pos.z + rand(-0.4, 0.4), 1, { color: 0xfff0a8, speed: 0.5, up: 0.7, size: 0.1 }); break;
       case 'idle':
         if (aggro) {
           this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 7);
           if (this.t > this.pause) {
-            if (d < 2.9) { this.set('windup'); ctx.sfx('enemyWindup', this.pos, 0.8); }
+            if (d < (this.elite ? 3.8 : 2.9)) { this.chain = this.elite?.chain ?? 1; this.set('windup'); ctx.sfx('enemyWindup', this.pos, 0.8); }
             else { this.dir.set(dx / d, dz / d).rotateAround(new THREE.Vector2(), rand(-0.5, 0.5)); this.hopDist = Math.min(1.5, d - 1.9); this.hopSfx = false; this.set('hop'); this.pause = rand(0.12, 0.35); }
           }
         } else if (this.t > this.pause) {
@@ -319,7 +329,7 @@ class Thornling extends Foe {
         break;
       }
       case 'windup': {
-        const p = this.t / 0.55;
+        const p = this.t / (this.elite ? 0.8 : 0.55);
         st = Math.min(1, p);
         if (p < 0.75) this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 9);
         if (p >= 1) { this.dir.set(Math.sin(this.facing), Math.cos(this.facing)); this.struck = false; this.set('lunge'); }
@@ -328,10 +338,10 @@ class Thornling extends Foe {
       case 'lunge': {
         const p = this.t / 0.36;
         st = Math.min(1, p);
-        sp = 9.5 * (1 - p * 0.55);
+        sp = (this.elite ? 12 : 9.5) * (1 - p * 0.55);
         mvx = this.dir.x * sp; mvz = this.dir.y * sp;
-        if (!this.struck && d < 0.72) { this.struck = true; ctx.damagePlayer(1, this.pos.x, this.pos.z, 6.5); }
-        if (p >= 1) this.set('rest');
+        if (!this.struck && d < 0.4 + this.radius) { this.struck = true; ctx.damagePlayer(1, this.pos.x, this.pos.z, 6.5); }
+        if (p >= 1) { if (--this.chain > 0) { this.set('windup'); ctx.sfx('enemyWindup', this.pos, 0.8, 0.7); } else this.set('rest'); }
         break;
       }
       case 'hurt': st = Math.min(1, this.t / 0.3); if (this.t >= 0.3) { this.set('idle'); this.pause = 0.25; } break;
@@ -342,7 +352,8 @@ class Thornling extends Foe {
           ctx.root.remove(this.cr.group);
           ctx.fx.burst('leaf', this.pos.x, this.pos.y + 0.3, this.pos.z, 14, { color: 0x6f9a48, speed: 2.6, up: 3 });
           ctx.fx.burst('dust', this.pos.x, this.pos.y + 0.2, this.pos.z, 5, { color: 0x9a8a70, speed: 1, up: 0.5, size: 0.45 });
-          ctx.loot(this.pos.x, this.pos.y + 0.4, this.pos.z, 0.85);
+          if (this.elite) { ctx.drop('dew', this.pos.x, this.pos.y + 0.6, this.pos.z, this.elite.drop.dew); ctx.drop('heart', this.pos.x, this.pos.y + 0.6, this.pos.z, this.elite.drop.heart); }
+          else ctx.loot(this.pos.x, this.pos.y + 0.4, this.pos.z, 0.85);
         }
         break;
     }
@@ -358,9 +369,12 @@ class Thornling extends Foe {
     this.hp -= dmg;
     this.flash = 1;
     const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, l = Math.hypot(dx, dz) || 1;
-    this.kb.set((dx / l) * 7.5, (dz / l) * 7.5);
+    const push = this.elite ? 1.5 : 7.5;
+    this.kb.set((dx / l) * push, (dz / l) * push);
     this.ctx.fx.burst('leaf', this.pos.x, this.pos.y + 0.35, this.pos.z, 6, { color: 0x7fae4c, speed: 2.4, up: 2.2, dirX: dx / l, dirZ: dz / l });
-    if (this.hp <= 0) { this.set('die'); this.ctx.sfx('enemyDie', this.pos); } else this.set('hurt');
+    if (this.hp <= 0) { this.set('die'); this.ctx.sfx('enemyDie', this.pos, 1, this.elite ? 0.7 : 1); }
+    else if (!this.elite) this.set('hurt');
+    else if (this.broods < 2 && this.hp <= this.maxHp * (this.broods ? 1 / 3 : 2 / 3)) { this.broods++; this.onBrood(); }
     return true;
   }
 }
@@ -368,6 +382,7 @@ class Thornling extends Foe {
 interface Spore { obj: THREE.Object3D; from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number }
 
 class Sporecap extends Foe {
+  readonly kind = 'sporecap';
   private cd = rand(0.8, 2);
   private fired = false;
   constructor(ctx: Ctx, x: number, z: number, private spores: Spore[]) {
@@ -438,6 +453,7 @@ class Sporecap extends Foe {
 
 /** Boulder-backed charger: armoured in front, helpless once it has rammed something. */
 export class Beetle extends Foe {
+  readonly kind = 'beetle';
   private dyn: DynCollider;
   private dir = new THREE.Vector2();
   private target: THREE.Vector3 | null = null;
@@ -558,6 +574,7 @@ export class Beetle extends Foe {
 }
 
 export class Guardian extends Foe {
+  readonly kind = 'guardian';
   maxHp = 10;
   onDeath: () => void = () => {};
   onSummon: () => void = () => {};
@@ -732,6 +749,9 @@ export class Enemies {
   list: Foe[] = [];
   spores: Spore[] = [];
   guardian: Guardian | null = null;
+  /** < 1 slows every foe down (relaxed difficulty) */
+  pace = 1;
+  onDefeat: (f: Foe) => void = () => {};
   constructor(private ctx: Ctx) {}
   thornling(x: number, z: number, sprout = false): Foe {
     const f = new Thornling(this.ctx, x, z, sprout);
@@ -745,6 +765,11 @@ export class Enemies {
   }
   beetle(x: number, z: number): Beetle {
     const f = new Beetle(this.ctx, x, z);
+    this.list.push(f);
+    return f;
+  }
+  elite(x: number, z: number, def: EliteDef): Thornling {
+    const f = new Thornling(this.ctx, x, z, true, def);
     this.list.push(f);
     return f;
   }
@@ -768,7 +793,7 @@ export class Enemies {
       if (f.gone || (seen ? seen.has(f) : f.lastSwing === s.id)) continue;
       if (!inArc(s.x, s.z, s.fx, s.fz, s.reach, s.cosArc, f.pos.x, f.pos.z, f.radius)) continue;
       if (seen) seen.add(f); else f.lastSwing = s.id;
-      if (f.hit(s.power, s.x, s.z)) hits++;
+      if (f.hit(s.power, s.x, s.z)) { hits++; if (!f.alive) this.onDefeat(f); }
       else if ((f instanceof Guardian && !f.dormant) || (f instanceof Beetle && f.alive)) clang = true;
     }
     return { hits, clang };
@@ -782,7 +807,7 @@ export class Enemies {
   }
   update(dt: number) {
     const { ctx } = this;
-    for (const f of this.list) if (!f.gone) f.update(dt);
+    for (const f of [...this.list]) if (!f.gone) f.update(dt * this.pace);
     // soft separation so thornlings don't stack
     for (let i = 0; i < this.list.length; i++) {
       const a = this.list[i];

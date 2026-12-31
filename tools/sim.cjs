@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 
 (async () => {
   const base = process.argv[2] || 'http://127.0.0.1:5174/';
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 400)); });
@@ -124,7 +124,7 @@ const { chromium } = require('playwright');
     const pz = W.puzzle, cell = pz.cell, o = pz.origin;
     const pushFrom = async (cx, cz, dx, dz) => {
       tp(o.x + (cx - dx * 0.78) * cell, o.y + (cz - dz * 0.78) * cell);
-      await run(1.4, () => { I.moveX = dx; I.moveY = -dz; });
+      await run(1.4, () => { I.moveX = dx; I.moveY = -dz; P.invuln = 1; }); // a thornling roams nearby and the script does not fight back here
       I.moveX = I.moveY = 0;
       await run(0.6);
     };

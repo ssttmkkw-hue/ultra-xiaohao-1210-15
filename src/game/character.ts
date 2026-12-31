@@ -317,6 +317,7 @@ export class Character {
         P.add(B.spine, -0.06 * w);
         break;
       case 'smith':
+      case 'merchant':
         P.mix(B.armL, 0.32, 0, 0.78, w); P.mix(B.foreL, -0.25, 0, -1.75, w);
         P.mix(B.armR, 0.32, 0, -0.78, w); P.mix(B.foreR, -0.25, 0, 1.75, w);
         P.add(B.chest, -0.06 * w);
@@ -777,7 +778,7 @@ export const DEV: Record<string, () => THREE.Object3D> = {
       mk((t) => ({ action: 'die', actionT: t % 1 })),
     ], 0.95);
   },
-  villagers: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist'] as VillagerKind[]).map((k) => [createVillager(k), () => ({})] as [Character, () => Partial<CharacterInput>]), 0.8),
-  villagersTalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist'] as VillagerKind[]).map((k) => [createVillager(k), (t: number) => ({ action: 'talk' as Action, actionT: (t * 0.3) % 1 })] as [Character, (t: number) => Partial<CharacterInput>]), 0.8),
-  villagersWalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist'] as VillagerKind[]).map((k) => [createVillager(k), () => ({ speed: 1.2, maxSpeed: 3 })] as [Character, () => Partial<CharacterInput>]), 0.8),
+  villagers: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), () => ({})] as [Character, () => Partial<CharacterInput>]), 0.8),
+  villagersTalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), (t: number) => ({ action: 'talk' as Action, actionT: (t * 0.3) % 1 })] as [Character, (t: number) => Partial<CharacterInput>]), 0.8),
+  villagersWalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), () => ({ speed: 1.2, maxSpeed: 3 })] as [Character, () => Partial<CharacterInput>]), 0.8),
 };

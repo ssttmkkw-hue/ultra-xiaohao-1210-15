@@ -1,0 +1,50 @@
+// Where things stand. Coordinates are [x, z] in metres (north is −z); the engine snaps each one to the nearest free ground.
+import type { CollectDef, EliteDef, GatherDef, NpcDef, SpawnDef, WaystoneDef } from './types';
+
+export const NPCS: NpcDef[] = [
+  {
+    key: 'merchant', look: 'merchant', name: '行商 · 阿禾', at: [3.3, 28.4], facing: -0.9,
+    lines: [
+      { when: { flag: 'restored' }, say: ['水声一回来，路上的人就多了。', '我打算在这儿多住些日子。总得有人守着这些灯。'] },
+      { when: { done: ['lamps'] }, say: ['五盏都亮着。夜里从坡上看下来，像有人给山谷别了一串扣子。', '缺什么尽管来挑，给你算便宜些。'] },
+      { when: { flag: 'metElder' }, say: ['车轴还得修两天。不急，这儿的面包很好吃。'] },
+      { say: ['你也是刚到？我的车轴断在这儿了，正发愁呢。', '长老在前头的广场上等人，八成就是等你。先去见见他吧。'] },
+    ],
+  },
+];
+
+/** Gatherable plants. They grow back after a rest, or by themselves after a while. */
+export const GATHER: GatherDef[] = [
+  { item: 'mint', label: '采山薄荷', look: 'mint', at: [[6.4, 31.6], [19.0, 16.6], [13.4, 36.0], [30.4, 7.4], [18.4, -5.0], [-8.4, -13.2]] },
+  { item: 'berry', label: '摘红莓', look: 'berry', at: [[-4.6, 33.2], [-13.6, 15.4], [-22.4, 12.0], [6.8, 2.6], [9.4, 40.6], [38.6, 11.4], [-33.6, -7.4]] },
+  { item: 'shroom', label: '采林菇', look: 'shroom', at: [[-19.4, 5.6], [-28.4, 9.6], [-30.8, -9.6], [-15.6, -9.0], [-37.4, 36.6], [6.0, -8.6]] },
+];
+export const REGROW_SEC = 150;
+
+/** Quest objects that only exist while a `collect` step is current. */
+export const COLLECT: Record<string, CollectDef> = {
+  cargo: { label: '捡起货箱', toast: '货箱', at: [[-17.6, 16.6], [30.0, 14.6], [12.6, 33.8]] },
+};
+
+export const WAYSTONES: WaystoneDef[] = [
+  { id: 'village', name: '苔溪村', at: [-2.2, 31.2], lines: ['「第一盏灯，照着出门的人。」'] },
+  { id: 'forest', name: '向阳林口', at: [-16.8, 10.6], lines: ['「第二盏灯，照着树影里的人。别怕，影子也怕光。」'] },
+  { id: 'meadow', name: '花甸', at: [33.0, 5.0], lines: ['「第三盏灯，照着赶路的人。走慢些，花不催你。」'] },
+  { id: 'ruins', name: '遗迹坡下', at: [-8.0, -15.4], lines: ['「第四盏灯，照着守约的人。」', '字迹旁边刻着一个小小的石头巨人，手里捧着水。'] },
+  { id: 'camp', name: '湖畔营地', at: [16.6, 45.4], lines: ['「第五盏灯，照着回家的人。」', '石头背面还有一行更小的字：「阿禾，等你长高了，就换你来点。」'] },
+];
+
+export const ELITES: Record<string, EliteDef> = {
+  oldthorn: { name: '盘根老棘', at: [-33.4, 13.6], scale: 1.75, hp: 16, chain: 2, rest: 1.9, brood: 1, drop: { dew: 8, heart: 1 } },
+};
+
+/** Ordinary foes of the open field. They come back after a rest, or after a while when nobody is near. */
+export const SPAWNS: SpawnDef[] = [
+  { foe: 'thornling', at: [-21.6, 5.8] },
+  { foe: 'thornling', at: [-17.2, -12.6] }, { foe: 'sporecap', at: [-14.2, -9.8] },
+  { foe: 'sporecap', at: [39.0, -2.4] }, { foe: 'sporecap', at: [33.0, -8.6] }, { foe: 'thornling', at: [36.4, -5.2] },
+  { foe: 'thornling', at: [41.6, 18.6] }, { foe: 'thornling', at: [43.0, 23.6] }, { foe: 'sporecap', at: [43.2, 27.4] },
+  { foe: 'thornling', at: [-30.6, 15.2] }, { foe: 'sporecap', at: [-36.2, 18.2] },
+  { foe: 'thornling', at: [-15.4, -32.6] }, { foe: 'thornling', at: [9.4, -29.8] }, { foe: 'sporecap', at: [13.2, -35.4] },
+];
+export const RESPAWN_SEC = 120;

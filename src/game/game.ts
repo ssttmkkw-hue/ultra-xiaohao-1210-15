@@ -25,6 +25,9 @@ import { AudioSystem, MusicMood, Sfx } from '../audio/audio';
 import { clamp, lerp, smoothstep } from '../core/noise';
 import { Extras, ExtrasSave } from './extras';
 import { TIME_NAMES } from './content';
+import { Rpg, RpgSave } from './rpg';
+import { NPCS } from '../content/places';
+import { ITEMS } from '../content/items';
 
 const RUNE_NAMES = ['林之符', '水之符', '石之符'];
 const RUNE_DESC = ['古树守护的翠绿符文，带着新叶的气息。', '沉睡在湖心小岛的湛蓝符文，冰凉如晨露。', '遗迹机关守护的琥珀符文，沉稳而温热。'];
@@ -37,7 +40,7 @@ const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', l
 const SAVE_KEY = 'mossbrook.save';
 interface SaveData {
   v: 1; at: number; f: Game['f']; hp: number; max: number; dew: number; pos: [number, number];
-  chests: string[]; lanterns: number[]; cells: Array<[number, number]>; x: ExtrasSave;
+  chests: string[]; lanterns: number[]; cells: Array<[number, number]>; x: ExtrasSave; r?: RpgSave;
 }
 
 interface Interact { d: number; label: string; run: () => void | Promise<void> }
@@ -63,6 +66,7 @@ export class Game {
   critters!: Critters;
   guardian!: Guardian;
   extras!: Extras;
+  rpg!: Rpg;
   npcs: Record<string, Npc> = {};
   chests: Chest[] = [];
   runeStones: RuneStone[] = [];
@@ -193,6 +197,7 @@ export class Game {
     this.critters = new Critters(this.ctx);
     this.populate();
     this.extras = new Extras(this);
+    this.rpg = new Rpg(this);
     // closed-gate rule: the plateau is unreachable except by the ramp corridor up to the gate
     this.rampPts = pathSamples('deep').filter((s) => s[1] < -18 && s[1] > SPOT.ruinGate.y - 0.4).map((s) => [s[0], s[1]]);
     this.physics.blockers.push((x, z) => {
@@ -205,6 +210,11 @@ export class Game {
     ui.onQuality = (q) => this.setQuality(q, true);
     ui.onVolume = (v) => { this.audio.setVolume(v); localStorage.setItem('mossbrook.v', String(v)); };
     ui.onBlip = () => this.audio.talkBlip(0.9 + Math.random() * 0.25);
+    ui.onDifficulty = (id) => this.rpg.setDifficulty(id);
+    ui.onGuide = (on) => { this.guideOn = on; localStorage.setItem('mossbrook.guide', on ? '1' : '0'); };
+    ui.markSetting('d', this.rpg.difficultyId);
+    ui.markSetting('g', this.guideOn ? '1' : '0');
+    ui.menu.onMove = () => this.audio.play('uiMove');
     ui.onPause = (p) => { this.audio.play('uiOpen'); this.audio.duck(p ? 0.6 : 0, 0.3); if (p) this.save(); };
     ui.onJournal = () => this.toggleJournal();
     ui.onTitle = () => this.titleConfirm();
@@ -243,6 +253,7 @@ export class Game {
     npc('child', 'child', '小豆', s.child, 1.2, 3.2);
     npc('fisher', 'fisher', '渔翁 · 老蓑', s.fisher, 0.93);
     npc('herbalist', 'herbalist', '药师 · 苓', new THREE.Vector3(-5.0, heightAt(-5.0, 13.1), 13.1), 0.5);
+    for (const d of NPCS) npc(d.key, d.look, d.name, new THREE.Vector3(d.at[0], 0, d.at[1]), d.facing);
     for (const n of Object.values(this.npcs)) { n.pos.y = this.physics.groundY(n.pos.x, n.pos.z); n.home.y = n.pos.y; }
     this.npcs.child.avoid = [this.npcs.herbalist.pos, this.npcs.elder.pos, this.npcs.smith.pos];
 
@@ -253,14 +264,8 @@ export class Game {
     const ped = W.pedestals;
     this.runeStones = [new RuneStone(this.ctx, 0, ped.forest.socket, false), new RuneStone(this.ctx, 1, s.islandChest.clone().setY(s.islandChest.y + 0.5), false), new RuneStone(this.ctx, 2, ped.stone.socket, false)];
 
-    // enemies
-    E.thornling(-21.6, 5.8);
+    // enemies that belong to the main story; the ordinary ones are listed in content/places.ts
     this.groveGuard = [E.thornling(-25.2, -0.4), E.thornling(-30.2, -1.2), E.thornling(-23.6, -4.6)];
-    E.thornling(-17.2, -12.6); E.sporecap(-14.2, -9.8);
-    E.sporecap(39.0, -2.4); E.sporecap(33.0, -8.6); E.thornling(36.4, -5.2);
-    E.thornling(41.6, 18.6); E.thornling(43.0, 23.6); E.sporecap(43.2, 27.4);
-    E.thornling(-30.6, 15.2); E.sporecap(-36.2, 18.2);
-    E.thornling(-15.4, -32.6); E.thornling(9.4, -29.8); E.sporecap(13.2, -35.4);
     this.guardian = E.addGuardian(s.guardian);
     this.guardian.onDeath = () => void this.guardianDefeated();
     this.guardian.onSummon = () => {
@@ -321,6 +326,12 @@ export class Game {
   private damagePlayer(amount: number, fromX: number, fromZ: number, knock = 6): boolean {
     const p = this.player;
     if (this.busy && !this.dying) return false;
+    if (p.invuln <= 0 && p.state !== 'dead' && !p.locked && this.rpg.absorb()) {
+      p.invuln = 0.9;
+      this.audio.play('hitStone');
+      this.fx.burst('spark', p.pos.x, p.pos.y + 0.8, p.pos.z, 12, { color: 0xffe9a0, speed: 3, up: 2 });
+      return true;
+    }
     if (!p.hurt(amount, fromX, fromZ, knock)) return false;
     this.audio.play('hurt');
     this.cam.shake(0.5);
@@ -335,9 +346,10 @@ export class Game {
     this.ui.setHealth(p.health, p.maxHealth);
     this.ui.setRunes(this.f.runes);
     this.ui.setDew(p.dew);
+    this.rpg?.hud();
   }
   private objective() { this.ui.objective(this.objectiveText()); }
-  private objectiveText(): string {
+  objectiveText(): string {
     const f = this.f, n = f.runes.filter(Boolean).length;
     let t: string;
     if (f.restored) t = '山谷苏醒了 —— 随意漫步吧';
@@ -465,7 +477,7 @@ export class Game {
     return {
       v: 1, at: Date.now(), f: { ...this.f, runes: [...this.f.runes] }, hp: Math.max(1, p.health), max: p.maxHealth, dew: p.dew, pos: [c.x, c.z],
       chests: this.chests.filter((x) => x.opened).map((x) => x.id), lanterns: this.world.lanterns.map((l, i) => (l.lit ? i : -1)).filter((i) => i >= 0),
-      cells: this.blocks.blocks.map((b) => [b.cell[0], b.cell[1]]), x: JSON.parse(JSON.stringify(this.extras.s)),
+      cells: this.blocks.blocks.map((b) => [b.cell[0], b.cell[1]]), x: JSON.parse(JSON.stringify(this.extras.s)), r: JSON.parse(JSON.stringify(this.rpg.s)),
     };
   }
   save() {
@@ -510,6 +522,7 @@ export class Game {
       this.restore = 1;
     }
     this.extras.load(d.x);
+    this.rpg.load(d.r);
     let [x, z] = d.pos;
     if (!isFinite(x) || !isFinite(z) || !this.physics.walkable(x, z) || this.physics.blocked(x, z, 0.3)) { x = SPOT.start.x; z = SPOT.start.y; }
     p.teleport(x, z, 0);
@@ -580,6 +593,8 @@ export class Game {
   }
 
   npcLines(key: string): DialogLine[] {
+    const own = this.rpg.lines(key);
+    if (own) return this.say(this.npcs[key].name, ...own);
     const f = this.f, n = f.runes.filter(Boolean).length, who = this.npcs[key].name, S = (...t: string[]) => this.say(who, ...t);
     switch (key) {
       case 'elder':
@@ -622,13 +637,17 @@ export class Game {
     offer(W.spring.pos, 4.6, f.guardianDead && !f.restored ? '嵌入符文' : '查看心泉', () => this.inspectSpring());
     offer(W.statue.pos, 2.9, '聆听', () => this.talk(this.say('听风石像', f.restored ? '石像掌中的水盏重新盛满了清水。它似乎在微笑。' : '石像低垂着头，掌中的水盏早已干涸。', ...(f.restored ? [] : ['风从它身后的坡道吹下来，带着一点古老石头的味道。']))));
     this.extras.offers(offer);
+    this.rpg.offers(offer);
     offer(W.spots.well, 1.7, '饮水', () => this.drinkWell());
     return best;
   }
   private async talkNpc(key: string) {
     const npc = this.npcs[key], f = this.f;
     this.busy = true;
+    if (await this.rpg.deliver(key)) return;
+    if (await this.rpg.services(key)) return;
     if (await this.extras.talk(key)) return;
+    if (await this.rpg.offerQuest(key)) return;
     const lines = this.npcLines(key);
     await this.talk(lines, npc);
     if (key === 'elder' && !f.metElder) { f.metElder = true; this.audio.play('secret'); this.objective(); }
@@ -915,6 +934,7 @@ export class Game {
     await ui.fade(0, 0.9);
     this.busy = false;
     this.dying = false;
+    this.rpg.heroFell();
   }
 
   // ================================================================ per-frame
@@ -933,6 +953,7 @@ export class Game {
       return;
     }
     if (this.mode === 'play' && I.pressed('journal') && !this.busy) { this.toggleJournal(); return; }
+    if (this.mode === 'play' && !this.busy && !ui.paused && this.player.state === 'free' && I.pressed('bag')) { I.consume('bag'); void this.rpg.openBag(); }
     if (this.mode === 'play' && I.pressed('pause') && !this.busy) ui.setPaused(!ui.paused);
     if (ui.paused) { this.stage.render(0); return; }
     if (this.stopT > 0) { this.stopT -= dt; this.stage.render(0); return; }
@@ -988,7 +1009,9 @@ export class Game {
       }
       ui.prompt(it && !this.busy ? it.label : null);
     }
+    if (this.mode === 'play' && !this.busy && this.input.pressed('item')) this.rpg.quickUse();
     p.update(dt, this.input);
+    this.rpg.update(dt);
     this.extras.update(dt);
     this.extras.lateUpdate();
     G.uPlayer.value.copy(p.pos);
@@ -996,7 +1019,7 @@ export class Game {
     // sword
     if (p.swordActive) {
       const fw = p.forward, spin = p.attackIndex === 2;
-      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : 1.6, cosArc: spin ? -1 : 0.2, id: p.swingId, power: (spin ? 2 : 1) + this.extras.power };
+      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : 1.6, cosArc: spin ? -1 : 0.2, id: p.swingId, power: (spin ? 2 + this.rpg.finisher : 1) + this.extras.power };
       this.extras.swing(s);
       const broke = this.pots.swing(s) + this.tall.swing(s);
       const r = this.enemies.swing(s);
@@ -1053,6 +1076,7 @@ export class Game {
       }
     }
     this.cam.update(dt, p.pos, p.vel, this.zone);
+    this.updateGuide();
     W.updateLights(this.cam.focus, lerp(0.35, 1, this.restore), dt);
     (this.motes.material as THREE.ShaderMaterial).uniforms.uFocus.value.copy(this.cam.focus);
 
@@ -1065,6 +1089,42 @@ export class Game {
       zone: this.zone, water: clamp(1 - (sd - 1) / 13), waterfall: clamp(1 - (wf - 4) / 24), lake: clamp(1 - (lakeDistance(fo.x, fo.z) - 1) / 13),
       wind: 0.35 + 0.3 * Math.sin(this.time * 0.37) + 0.15 * Math.sin(this.time * 1.3), restore: this.restore, night: this.nightAmount, waterPan: clamp((sx - fo.x) / 12, -1, 1),
     });
+  }
+
+  /** where the main story wants the hero next */
+  private mainTarget(): { x: number; z: number } | null {
+    const f = this.f, W = this.world, p = this.player.pos;
+    const S = (v: THREE.Vector3) => ({ x: v.x, z: v.z });
+    if (f.restored) return null;
+    if (!f.metElder) return S(this.npcs.elder.pos);
+    const north = (v: THREE.Vector3) => (p.z > -17 ? { x: -8.6, z: -18.6 } : S(v)); // the ramp is the only way up
+    if (!f.gateOpen) {
+      const list: Array<{ x: number; z: number }> = [];
+      if (!f.runes[0]) list.push(S(W.pedestals.forest.pos));
+      if (!f.runes[1]) { const c = this.chests[0].front; list.push(p.x < 37 && Math.hypot(c.x - p.x, c.z - p.z) > 7.5 ? { x: 39.6, z: 30.6 } : S(c)); } // the ford starts on the east shore
+      return list.length ? list.reduce((a, b) => (Math.hypot(a.x - p.x, a.z - p.z) <= Math.hypot(b.x - p.x, b.z - p.z) ? a : b)) : north(W.gate.pos);
+    }
+    if (!f.runes[2]) return north(W.pedestals.stone.pos);
+    return north(f.guardianAwake && !f.guardianDead ? this.guardian.pos : W.spring.pos);
+  }
+  private guideOn = localStorage.getItem('mossbrook.guide') !== '0';
+  private updateGuide() {
+    const { ui, player: p } = this;
+    const t = this.mode === 'play' && !this.busy && this.guideOn && !this.debugShot ? this.rpg.target() ?? this.mainTarget() : null;
+    const d = t ? Math.hypot(t.x - p.pos.x, t.z - p.pos.z) : 0;
+    if (!t || d < 2.6) { ui.guide(); return; }
+    const w = innerWidth, h = innerHeight, cam = this.stage.camera;
+    const at = (x: number, y: number, z: number) => { _a.set(x, y, z).project(cam); return [(_a.x * 0.5 + 0.5) * w, (0.5 - _a.y * 0.5) * h]; };
+    const [hx, hy] = at(p.pos.x, p.pos.y + 0.8, p.pos.z);
+    // far targets may lie behind the camera plane: aim along the ground direction instead
+    const k = Math.min(1, 14 / d), [nx, ny] = at(p.pos.x + (t.x - p.pos.x) * k, p.pos.y + 0.8, p.pos.z + (t.z - p.pos.z) * k);
+    if (k === 1) {
+      const [x, y] = at(t.x, heightAt(t.x, t.z) + 2.7, t.z);
+      if (x > 40 && x < w - 40 && y > 110 && y < h - 60) { ui.guide(x, y + Math.sin(this.time * 4) * 4, null, d); return; }
+    }
+    // a compass needle circling the hero
+    const a = Math.atan2(ny - hy, nx - hx), r = Math.min(w, h) * 0.2;
+    ui.guide(hx + Math.cos(a) * r, hy + Math.sin(a) * r, (a * 180) / Math.PI + 90, d);
   }
 
   // ================================================================ debug / test hooks
@@ -1081,6 +1141,7 @@ export class Game {
     const tod = +(P.get('tod') || 0);
     if (tod) this.extras.setTime(tod as 1 | 2);
     if (P.get('extras')) { Object.assign(this.extras.s, { rod: true, herb: 1, chick: 1, smith: 1, wind: true, hints: true }); f.metElder = true; }
+    if (P.get('rpg')) { f.metElder = true; this.rpg.s.xp = 34; for (const k of Object.keys(ITEMS)) this.rpg.s.bag[k] = 3; p.dew = 40; this.rpg.s.stones = ['village', 'forest', 'meadow']; this.rpg.hud(); }
     this.script = (P.get('act') || '').split(',').filter(Boolean).map((x) => [x.split('@')[0], +(x.split('@')[1] || 0)] as [string, number]);
     const mv = P.get('move')?.split(',').map(Number);
     if (mv) this.input.setTouchMove(mv[0], mv[1], true);

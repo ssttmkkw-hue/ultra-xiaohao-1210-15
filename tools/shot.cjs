@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 (async () => {
 const [url, out, w = '1280', h = '720', wait = '4000', js = ''] = process.argv.slice(2);
 const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || undefined,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'],
 });
 // TOUCH=1 emulates a touch device (mobile layout / on-screen controls)

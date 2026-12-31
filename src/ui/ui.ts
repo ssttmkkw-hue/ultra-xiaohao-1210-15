@@ -1,6 +1,8 @@
 // Minimal storybook HUD rendered with DOM + CSS over the canvas.
 // Deliberately not "web app" UI: no cards or buttons – ink, parchment tones, thin gold rules.
 import type { Input, Action } from '../game/input';
+import { Menu, MENU_CSS, MenuOpts } from './menu';
+import { DIFFICULTIES } from '../content/growth';
 import { FISH, ECHOES, fishSvg } from '../game/content';
 
 const CSS = /* css */ `
@@ -70,6 +72,7 @@ const CSS = /* css */ `
 .loading .bar i { display: block; height: 100%; width: 0; background: #e9c66b; transition: width .4s ease; }
 .pause { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8,12,9,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; transition: opacity .3s; pointer-events: none; }
 .pause.on { opacity: 1; pointer-events: auto; }
+.pause { overflow-y: auto; align-items: safe center; }
 .pause .inner { text-align: center; min-width: min(420px, 86vw); }
 .pause h3 { font-weight: 500; font-size: 30px; letter-spacing: .6em; margin: 0 0 6px .6em; }
 .pause .rule { height: 1px; background: linear-gradient(90deg, transparent, #e9c66b, transparent); margin: 12px 0 22px; }
@@ -164,6 +167,28 @@ const CSS = /* css */ `
 @media (max-height: 520px) { .journal .bk { height: 80vh; margin-top: 30px; } .journal .pg { padding: 14px 22px; } .journal .x { top: -44px; } .title .choices { bottom: 9vh; gap: 0; } .title .hint { bottom: 1.5vh; }
   .pause h3 { font-size: 22px; margin-bottom: 0; } .pause .rule { margin: 6px 0 8px; } .pause .row { padding: 5px 4px; } .pause .resume { margin-top: 12px; } .pause .keys { margin-top: 10px; font-size: 11.5px; line-height: 1.7; } }
 @media (max-height: 520px) { .dialog .text { min-height: 2.6em; line-height: 1.6; } .area { top: 10%; } }
+${MENU_CSS}
+.lv { font-size: 14px; letter-spacing: .06em; text-shadow: 0 1px 3px rgba(0,0,0,.6); margin-left: 6px; min-width: 46px; }
+.lv i { display: block; height: 3px; margin-top: 3px; background: rgba(14,18,15,.6); box-shadow: 0 0 0 1px rgba(244,236,216,.3); }
+.lv i u { display: block; height: 100%; background: #e9c66b; width: 0; }
+.lv.up { color: #f3d98e; }
+.quick { position: absolute; right: max(22px, env(safe-area-inset-right)); top: 66px; display: flex; align-items: center; gap: 7px; font-size: 14px; letter-spacing: .06em; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.quick svg { width: 28px; height: 28px; filter: drop-shadow(0 2px 3px rgba(10,20,10,.55)); }
+.quick.zero { opacity: .45; }
+#ui.tch .quick { right: calc(max(18px, env(safe-area-inset-right)) + 52px); }
+#ui.tch .quick .keycap { display: none; }
+.track { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 86px; font-size: 13.5px; letter-spacing: .08em; max-width: 46vw; text-shadow: 0 1px 4px rgba(0,0,0,.75), 0 0 12px rgba(0,0,0,.4); opacity: 0; transition: opacity .5s; }
+.track.on { opacity: .92; }
+.objective, .track { padding: 2px 26px 2px 6px; margin-left: -6px; background: linear-gradient(90deg, rgba(10,16,12,.5), rgba(10,16,12,0)); }
+.track::before { content: "◇"; font-size: 9px; margin-right: 8px; color: #e9c66b; vertical-align: 1px; }
+.guide { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .3s; }
+.guide.on { opacity: .95; }
+.guide i { position: absolute; left: -16px; top: -16px; width: 32px; height: 32px; filter: drop-shadow(0 1px 3px rgba(0,0,0,.7)); }
+.guide i svg { width: 100%; height: 100%; display: block; }
+.guide span { position: absolute; left: -40px; width: 80px; top: 17px; text-align: center; font-size: 13px; text-shadow: 0 1px 3px #000; }
+.tbtn.itm { right: calc(max(26px, env(safe-area-inset-right)) + 112px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 86px); width: 56px; height: 56px; }
+.tbtn.bag { right: max(18px, env(safe-area-inset-right)); top: 112px; width: 40px; height: 40px; font-size: 13px; }
+.touch.on ~ .toast { top: 124px; }
 `;
 
 const LEAF_SVG = `<svg class="leaf" viewBox="0 0 32 32"><path d="M16 29C7 23 3.5 15 6.5 8.5 9 3.5 14 3 16 6c2-3 7-2.5 9.500 2.500C28.500 15 25 23 16 29z" fill="rgba(20,28,20,.55)" stroke="#f4ecd8" stroke-width="1.6" stroke-linejoin="round"/><g class="fill"><path d="M16 27.200C8.500 22 5.600 15 8 9.500 10 5.200 14.200 5 16 8c1.800-3 6-2.800 8 1.500 2.400 5.500-.500 12.500-8 17.700z" fill="url(#lg)"/><path d="M16 9.500V25M16 14l-4-3M16 18l4.500-3.500M16 21l-3.500-2.500" stroke="rgba(255,255,240,.55)" stroke-width="1.100" fill="none" stroke-linecap="round"/></g></svg>`;
@@ -212,6 +237,9 @@ export class UI {
   paused = false;
   onQuality?: (q: 'low' | 'medium' | 'high') => void;
   onVolume?: (v: number) => void;
+  onDifficulty?: (id: string) => void;
+  onGuide?: (on: boolean) => void;
+  menu!: Menu;
   onPause?: (p: boolean) => void;
   onBlip?: () => void;
   onJournal?: () => void;
@@ -235,7 +263,10 @@ export class UI {
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9ee8a"/><stop offset=".55" stop-color="#7fc257"/><stop offset="1" stop-color="#3f8f4a"/></linearGradient></defs></svg>
 <div class="hud">
   <div class="hearts"></div>
-  <div class="runes">${RUNE_PATHS.map((p) => `<svg class="rune" viewBox="0 0 34 34" fill="none" stroke="#bff5e3" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="17" r="15.500" stroke="rgba(244,236,216,.55)" stroke-width="1.200" fill="rgba(20,28,24,.45)"/>${p}</svg>`).join('')}<div class="dew"><i></i><span>0</span></div></div>
+  <div class="runes">${RUNE_PATHS.map((p) => `<svg class="rune" viewBox="0 0 34 34" fill="none" stroke="#bff5e3" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="17" r="15.500" stroke="rgba(244,236,216,.55)" stroke-width="1.200" fill="rgba(20,28,24,.45)"/>${p}</svg>`).join('')}<div class="dew"><i></i><span>0</span></div><div class="lv"><span>Lv 1</span><i><u></u></i></div></div>
+  <div class="quick zero"><svg viewBox="0 0 32 32"></svg><span></span><span class="keycap">Q</span></div>
+  <div class="track"></div>
+  <div class="guide"><i><svg viewBox="0 0 22 22"><path d="M11 1l7 16-7-4-7 4z" fill="#ffd76a" stroke="#3a2810" stroke-width="1.400" stroke-linejoin="round"/></svg></i><span></span></div>
   <div class="objective"></div>
   <div class="prompt"><span class="keycap">E</span><span class="ptext"></span></div>
 </div>
@@ -244,16 +275,18 @@ export class UI {
 <div class="bars"><i></i><i></i></div>
 <div class="boss"><b></b><div class="bar"><i></i></div></div>
 <div class="dialog"><div class="who"></div><div class="text"></div><div class="more">▼</div></div>
-<div class="touch"><div class="stick"><i></i></div><div class="tbtn atk">斩</div><div class="tbtn rol">闪</div><div class="tbtn act">触</div><div class="tbtn pse">Ⅱ</div></div>
+<div class="touch"><div class="stick"><i></i></div><div class="tbtn atk">斩</div><div class="tbtn rol">闪</div><div class="tbtn act">触</div><div class="tbtn pse">Ⅱ</div><div class="tbtn itm">药</div><div class="tbtn bag">囊</div></div>
 <div class="toast"></div>
 <div class="fishing"><div class="msg"></div><div class="track"><div class="zone"></div><div class="mark"></div></div><div class="prog"><i></i></div></div>
 <div class="ending"><h2>泉 音 复 苏</h2><p></p><div class="again">— 继续在山谷中漫步 —</div></div>
 <div class="pause"><div class="inner"><h3>小 憩</h3><div class="rule"></div>
   <div class="row"><span>画质</span><span class="opts" data-k="q"><span class="opt" data-v="low">简</span><span class="opt" data-v="medium">中</span><span class="opt" data-v="high">精</span></span></div>
   <div class="row"><span>音量</span><span class="opts" data-k="v"><span class="opt" data-v="0">静</span><span class="opt" data-v="0.4">轻</span><span class="opt" data-v="0.7">中</span><span class="opt" data-v="1">满</span></span></div>
+  <div class="row"><span>难度</span><span class="opts" data-k="d">${DIFFICULTIES.map((d) => `<span class="opt" data-v="${d.id}">${d.name}</span>`).join('')}</span></div>
+  <div class="row"><span>金色指引</span><span class="opts" data-k="g"><span class="opt" data-v="0">关</span><span class="opt" data-v="1">开</span></span></div>
   <div class="book">翻 开 旅 行 手 记</div>
   <div class="resume">继 续 旅 程</div>
-  <div class="keys">移动 WASD / 方向键 · 挥剑 空格 / J · 翻滚 Shift / K · 互动 E · 手记 Tab<br/>手柄：左摇杆移动 · A 挥剑 · B 翻滚 · Y 互动 · Back 手记<br/>旅程会自动保存</div>
+  <div class="keys">移动 WASD / 方向键 · 挥剑 空格 / J · 翻滚 Shift / K · 互动 E<br/>用药 Q · 行囊 B · 手记 Tab<br/>手柄：左摇杆移动 · A 挥剑 · B 翻滚 · Y 互动 · LB 用药 · LT 行囊 · Back 手记<br/>旅程会自动保存</div>
 </div></div>
 <div class="journal"><div class="bk"><div class="x">合 上 ✕</div><div class="pg l"></div><div class="pg r"></div></div></div>
 <div class="title"><h1>苔溪谷</h1><div class="rule"></div><div class="sub">MOSSBROOK · 微缩幻想冒险</div><div class="start">轻 触 或 按 任 意 键 启 程</div><div class="choices"><div class="choice sel" data-c="0">继续旅程<small></small></div><div class="choice" data-c="1">新的旅程</div></div><div class="hint">WASD 移动 · 空格 挥剑 · Shift 翻滚 · E 互动 · Tab 手记 · Esc 小憩</div></div>
@@ -272,7 +305,9 @@ export class UI {
         const k = el.parentElement!.dataset.k, v = el.dataset.v!;
         el.parentElement!.querySelectorAll('.opt').forEach((o) => o.classList.toggle('sel', o === el));
         if (k === 'q') this.onQuality?.(v as 'low' | 'medium' | 'high');
-        else this.onVolume?.(+v);
+        else if (k === 'v') this.onVolume?.(+v);
+        else if (k === 'd') this.onDifficulty?.(v);
+        else this.onGuide?.(v === '1');
       }),
     );
     q('.resume').addEventListener('click', () => this.setPaused(false));
@@ -287,6 +322,7 @@ export class UI {
     });
     this.dialogEl.addEventListener('pointerdown', () => this.input.touchPress('interact', true));
     this.dialogEl.addEventListener('pointerup', () => this.input.touchPress('interact', false));
+    this.menu = new Menu(root, input);
     this.setupTouch();
   }
 
@@ -316,8 +352,8 @@ export class UI {
       el.addEventListener('pointercancel', up);
       el.addEventListener('pointerleave', up);
     };
-    btn('.atk', 'attack'); btn('.rol', 'roll'); btn('.act', 'interact'); btn('.pse', 'pause');
-    const enable = () => this.touchEl.classList.add('on');
+    btn('.atk', 'attack'); btn('.rol', 'roll'); btn('.act', 'interact'); btn('.pse', 'pause'); btn('.itm', 'item'); btn('.bag', 'bag');
+    const enable = () => { this.touchEl.classList.add('on'); this.root.classList.add('tch'); };
     if (matchMedia('(pointer: coarse)').matches) enable();
     window.addEventListener('touchstart', enable, { once: true, passive: true });
   }
@@ -390,6 +426,44 @@ export class UI {
     }
     this.promptEl.classList.toggle('on', !!text && !this.dialogActive);
   }
+  /** label of a key for the device in use */
+  key(a: 'bag' | 'item'): string {
+    return this.input.usingTouch ? (a === 'bag' ? '「囊」' : '「药」') : this.input.usingPad ? (a === 'bag' ? 'LT' : 'LB') : a === 'bag' ? 'B 键' : 'Q 键';
+  }
+  async openMenu(o: MenuOpts) {
+    this.dialogActive = true;
+    this.promptEl.classList.remove('on');
+    await this.menu.open(o);
+    this.dialogActive = false;
+  }
+  setQuick(icon: string, name: string, n: number) {
+    const el = this.hud.querySelector('.quick') as HTMLElement;
+    el.classList.toggle('zero', !n);
+    (el.querySelector('svg') as SVGElement).innerHTML = icon;
+    (el.querySelector('span') as HTMLElement).textContent = `${name} ×${n}`;
+    (el.querySelector('.keycap') as HTMLElement).textContent = this.input.usingPad ? 'LB' : 'Q';
+  }
+  setLevel(lv: number, frac: number, points: number) {
+    const el = this.hud.querySelector('.lv') as HTMLElement;
+    el.classList.toggle('up', points > 0);
+    (el.querySelector('span') as HTMLElement).textContent = `Lv ${lv}${points > 0 ? ' ◆' : ''}`;
+    (el.querySelector('u') as HTMLElement).style.width = `${Math.round(frac * 100)}%`;
+  }
+  setTrack(text: string | null) {
+    const el = this.hud.querySelector('.track') as HTMLElement;
+    if (text) el.textContent = text;
+    el.classList.toggle('on', !!text);
+  }
+  /** x, y in pixels; angle null = on screen (point down at it), else edge arrow */
+  guide(x = 0, y = 0, angle: number | null = null, dist = 0) {
+    const el = this.hud.querySelector('.guide') as HTMLElement;
+    el.classList.toggle('on', dist > 0);
+    if (!dist) return;
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    (el.querySelector('i') as HTMLElement).style.transform = `rotate(${angle === null ? 180 : angle}deg)`;
+    const t = `${Math.round(dist)} 步`, sp = el.querySelector('span') as HTMLElement;
+    if (sp.textContent !== t) sp.textContent = t;
+  }
   showArea(title: string, sub: string) {
     (this.areaEl.querySelector('h2') as HTMLElement).textContent = title;
     (this.areaEl.querySelector('p') as HTMLElement).textContent = sub;
@@ -400,7 +474,7 @@ export class UI {
     (this.itemEl.querySelector('.art') as HTMLElement).innerHTML = art;
     this.itemEl.classList.toggle('pic', !!art);
     (this.itemEl.querySelector('b') as HTMLElement).textContent = title;
-    (this.itemEl.querySelector('span') as HTMLElement).textContent = desc;
+    (this.itemEl.querySelector('span') as HTMLElement).innerHTML = desc;
     this.itemEl.classList.add('on');
     await new Promise((r) => setTimeout(r, hold * 1000));
     this.itemEl.classList.remove('on');
@@ -498,7 +572,7 @@ export class UI {
     this.pauseEl.classList.toggle('on', p);
     this.onPause?.(p);
   }
-  markSetting(k: 'q' | 'v', v: string) {
+  markSetting(k: 'q' | 'v' | 'd' | 'g', v: string) {
     this.pauseEl.querySelectorAll<HTMLElement>(`[data-k="${k}"] .opt`).forEach((o) => o.classList.toggle('sel', o.dataset.v === v));
   }
 
@@ -507,6 +581,7 @@ export class UI {
       this.areaTimer -= dt;
       if (this.areaTimer <= 0) this.areaEl.classList.remove('on');
     }
+    this.menu.update(dt);
     const ty = this.typing;
     if (ty && this.dialogActive) {
       const advance = this.input.pressed('interact') || this.input.pressed('attack');
