@@ -160,6 +160,11 @@ export class Extras {
     return new THREE.Vector3(x, heightAt(x, z), z);
   }
 
+  /** this villager's errand is under way and not ready to hand in: talking would only repeat it */
+  waiting(key: string): boolean {
+    const s = this.s, dew = this.g.player.dew;
+    return (key === 'herbalist' && s.herb === 1 && this.herbCount < HERBS_NEEDED) || (key === 'child' && s.chick === 1 && this.chickCount < 3) || (key === 'smith' && s.smith === 1 && (s.ore < ORE_NEEDED || dew < HONE_COST));
+  }
   /** a villager with an errand nobody has taken yet */
   hasNews(key: string): boolean {
     const s = this.s;

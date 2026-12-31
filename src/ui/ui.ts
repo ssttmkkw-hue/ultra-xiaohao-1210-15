@@ -427,8 +427,9 @@ export class UI {
     this.promptEl.classList.toggle('on', !!text && !this.dialogActive);
   }
   /** label of a key for the device in use */
-  key(a: 'bag' | 'item'): string {
-    return this.input.usingTouch ? (a === 'bag' ? '「囊」' : '「药」') : this.input.usingPad ? (a === 'bag' ? 'LT' : 'LB') : a === 'bag' ? 'B 键' : 'Q 键';
+  key(a: 'bag' | 'item' | 'interact'): string {
+    const names = { bag: ['「囊」', 'LT', 'B 键'], item: ['「药」', 'LB', 'Q 键'], interact: ['「触」', 'Y', 'E 键'] }[a];
+    return names[this.input.usingTouch ? 0 : this.input.usingPad ? 1 : 2];
   }
   async openMenu(o: MenuOpts) {
     this.dialogActive = true;

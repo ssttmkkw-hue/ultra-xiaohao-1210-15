@@ -8,6 +8,7 @@ import {
 } from './creatures';
 import { createBeetle } from './beetle';
 import { createMireFrog } from './mirefrog';
+import { createCrow } from './crow';
 import type { DynCollider } from './physics';
 import { clamp } from '../core/noise';
 import { heightAt, waterDepthAt, WATER } from '../world/layout';
@@ -618,6 +619,173 @@ export class MireFrog extends Foe {
   }
 }
 
+/** Swooper of the bluff. The lane it will take is drawn on the ground; a step to the side is enough. A miss leaves its beak in the soil. */
+export class Crow extends Foe {
+  readonly kind: FoeKind;
+  readonly maxHp: number;
+  onBrood: () => void = () => {};
+  private broods = 0;
+  private chain = 0;
+  private pause = rand(0.8, 2);
+  private alt: number;
+  private dir = new THREE.Vector2(0, 1);
+  private len = 5;
+  private from = new THREE.Vector3();
+  private struck = false;
+  private lane = new THREE.Group();
+  private fill: THREE.Mesh;
+  private edge: THREE.Mesh;
+  private orbit = rand(0, TAU);
+  constructor(ctx: Ctx, x: number, z: number, sprout = false, private elite?: EliteDef) {
+    super(ctx);
+    this.kind = elite ? 'elite' : 'crow';
+    this.cr = createCrow(!!elite);
+    const s = elite?.scale ?? 1;
+    this.cr.group.scale.setScalar(s);
+    this.radius = 0.36 * s;
+    this.alt = sprout ? 5 : this.high;
+    this.pos.set(x, heightAt(x, z) + this.alt, z);
+    this.home.set(x, heightAt(x, z), z);
+    this.hp = this.maxHp = elite?.hp ?? 3;
+    this.facing = rand(0, TAU);
+    const mat = (o: number) => new THREE.MeshBasicMaterial({ color: 0xffb648, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 3, 20), mat(0.34));
+    this.edge = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 3, 20), mat(0.3));
+    for (const m of [this.fill, this.edge]) { m.renderOrder = 7; m.frustumCulled = false; }
+    this.lane.add(this.edge, this.fill);
+    this.lane.visible = false;
+    ctx.root.add(this.cr.group, this.lane);
+  }
+  private get high() { return this.elite ? 2.1 : 1.5; }
+  /** half width of the lane; the last swoop of a chain is the broad one */
+  get half() { return this.elite ? (this.chain === 1 ? 1.25 : 0.95) : 0.7; }
+  private aim() {
+    const { physics } = this.ctx, { dx, dz, d } = this.toPlayer(), l = d || 1;
+    this.dir.set(dx / l, dz / l);
+    this.len = clamp(d + 2.4, 5, 10);
+    // it has to come down somewhere the hero can reach it
+    while (this.len > 2 && physics.blocked(this.pos.x + this.dir.x * this.len, this.pos.z + this.dir.y * this.len, 0.4)) this.len -= 0.4;
+  }
+  /** lay a strip from the start of the swoop to `k` of its length over the terrain */
+  private drape(m: THREE.Mesh, k: number, half: number) {
+    const p = m.geometry.attributes.position as THREE.BufferAttribute, ph = this.ctx.physics;
+    for (let i = 0; i < p.count; i++) {
+      const u = ((i % 4) / 3 - 0.5) * 2 * half, v = (Math.floor(i / 4) / 20) * this.len * k;
+      const x = this.from.x + this.dir.x * v - this.dir.y * u, z = this.from.z + this.dir.y * v + this.dir.x * u;
+      p.setXYZ(i, x, ph.groundY(x, z) + 0.09, z);
+    }
+    p.needsUpdate = true;
+  }
+  /** true if this point lies in the marked lane (used by the hit test and by the test scripts) */
+  covers(x: number, z: number, pad = 0) {
+    const ax = x - this.from.x, az = z - this.from.z, v = ax * this.dir.x + az * this.dir.y;
+    return v > -pad && v < this.len + pad && Math.abs(ax * this.dir.y - az * this.dir.x) < this.half + pad;
+  }
+  update(dt: number) {
+    const { ctx, elite } = this, { player, physics } = ctx;
+    this.t += dt;
+    this.time += dt;
+    const { dx, dz, d } = this.toPlayer();
+    if (d > 45) { this.lane.visible = false; return; }
+    const homeP = Math.hypot(player.pos.x - this.home.x, player.pos.z - this.home.z);
+    const aggro = d < (elite ? 11 : 7) && homeP < (elite ? 13 : 9.5) && player.state !== 'dead' && !player.locked;
+    let st = this.t, anim = 'hover', want = this.high, vx = 0, vz = 0;
+    const upT = elite ? (this.chain === 1 ? 1.05 : 0.8) : 0.85;
+    switch (this.state) {
+      case 'idle': {
+        // keeps its distance while it waits: far enough to be out of reach, near enough to threaten
+        let gx: number, gz: number;
+        if (aggro) {
+          const keep = elite ? 5 : 4, l = d || 1;
+          this.orbit += dt * 0.5;
+          gx = player.pos.x - (dx / l) * keep + (dz / l) * 0.8 * Math.sin(this.orbit); gz = player.pos.z - (dz / l) * keep - (dx / l) * 0.8 * Math.sin(this.orbit);
+          this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 6);
+          if (this.t > this.pause) { this.chain = elite?.chain ?? 1; this.begin(); }
+        } else {
+          this.orbit += dt * 0.7;
+          gx = this.home.x + Math.cos(this.orbit) * 1.8; gz = this.home.z + Math.sin(this.orbit) * 1.8;
+          this.facing = turnTo(this.facing, Math.atan2(gx - this.pos.x, gz - this.pos.z), dt * 3);
+          this.t = Math.min(this.t, this.pause * 0.4);
+        }
+        vx = clamp((gx - this.pos.x) * 2, -3.2, 3.2); vz = clamp((gz - this.pos.z) * 2, -3.2, 3.2);
+        break;
+      }
+      case 'windup':
+        st = Math.min(1, this.t / upT);
+        anim = 'windup';
+        // follows the hero for the first half, then the lane stays put
+        if (st < 0.5 || this.t <= dt) { this.from.copy(this.pos); this.aim(); this.facing = turnTo(this.facing, Math.atan2(this.dir.x, this.dir.y), dt * 14); }
+        if (st >= 1) { this.struck = false; this.set('dive'); ctx.sfx('windBlade', this.pos, 0.6, elite ? 0.7 : 1.1); }
+        break;
+      case 'dive': {
+        const dur = this.len / 12.5;
+        st = Math.min(1, this.t / dur);
+        anim = 'dive';
+        this.pos.x = this.from.x + this.dir.x * this.len * st; this.pos.z = this.from.z + this.dir.y * this.len * st;
+        this.facing = Math.atan2(this.dir.x, this.dir.y);
+        want = 0.15;
+        this.alt = THREE.MathUtils.lerp(this.high, 0.15, Math.min(1, st / 0.4));
+        if (!this.struck && Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z) < this.half + 0.1 && this.covers(player.pos.x, player.pos.z, 0.05)) this.struck = ctx.damagePlayer(1, this.pos.x - this.dir.x, this.pos.z - this.dir.y, elite ? 7 : 5);
+        if (st >= 1) {
+          ctx.fx.burst('dust', this.pos.x, heightAt(this.pos.x, this.pos.z) + 0.1, this.pos.z, elite ? 14 : 7, { color: 0xb8a888, speed: 2.2, up: 0.9, size: 0.5 });
+          ctx.sfx('hitWood', this.pos, 0.7, elite ? 0.6 : 0.9);
+          if (elite && d < 16) ctx.cam.shake(this.chain === 1 ? 0.45 : 0.22);
+          if (--this.chain > 0) this.set('rise'); else this.set('rest');
+        }
+        break;
+      }
+      case 'rise':
+        if (this.t >= 0.55) { if (this.chain > 0 && player.state !== 'dead') this.begin(); else { this.chain = 0; this.set('idle'); this.pause = elite ? 0.7 : rand(0.8, 1.6); } }
+        break;
+      case 'rest':
+        anim = 'rest';
+        want = this.alt = 0;
+        if (this.t > (elite?.rest ?? 1.6)) this.set('rise');
+        else if (Math.random() < dt * 5) ctx.fx.burst('spark', this.pos.x + rand(-0.3, 0.3), this.pos.y + 0.8 * (elite?.scale ?? 1), this.pos.z + rand(-0.3, 0.3), 1, { color: 0xfff0a8, speed: 0.5, up: 0.7, size: 0.1 });
+        break;
+      case 'hurt':
+        st = Math.min(1, this.t / 0.35); anim = 'hurt'; want = 0.7;
+        if (st >= 1) { this.set('rise'); this.chain = 0; }
+        break;
+      case 'die':
+        st = Math.min(1, this.t / 0.8); anim = 'die'; want = 0;
+        if (this.t >= 0.95) {
+          this.gone = true;
+          ctx.root.remove(this.cr.group, this.lane);
+          ctx.fx.burst('leaf', this.pos.x, this.pos.y + 0.3, this.pos.z, elite ? 18 : 8, { color: 0x4a5a80, speed: 2, up: 2.4 });
+          if (elite) { ctx.drop('dew', this.pos.x, this.pos.y + 0.6, this.pos.z, elite.drop.dew); ctx.drop('heart', this.pos.x, this.pos.y + 0.6, this.pos.z, elite.drop.heart); }
+          else ctx.loot(this.pos.x, this.pos.y + 0.4, this.pos.z, 0.95);
+        }
+        break;
+    }
+    // the lane: full outline at once, filled from the bird outwards as the moment comes closer
+    this.lane.visible = this.state === 'windup' || this.state === 'dive';
+    if (this.lane.visible) { this.drape(this.edge, 1, this.half); this.drape(this.fill, this.state === 'dive' ? 1 : Math.max(0.02, st), this.half); }
+    this.kb.multiplyScalar(Math.exp(-7 * dt));
+    if (this.state !== 'dive') {
+      const nx = this.pos.x + (vx + this.kb.x) * dt, nz = this.pos.z + (vz + this.kb.y) * dt;
+      if (physics.walkable(nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
+      this.alt += (want - this.alt) * (1 - Math.exp(-(want < this.alt ? 7 : 5) * dt));
+    }
+    this.pos.y = physics.groundY(this.pos.x, this.pos.z) + this.alt;
+    this.place();
+    if (d < 34) this.cr.update({ dt, time: this.time, speed: 0, state: anim, stateT: st });
+  }
+  private begin() { this.set('windup'); this.ctx.sfx('birdFlap', this.pos, 1, this.elite ? 0.5 : 0.8); this.ctx.sfx(this.elite ? 'coin' : 'enemyWindup', this.pos, 0.6, this.elite ? 0.5 : 1.5); }
+  hit(dmg: number, fromX: number, fromZ: number) {
+    if (this.state === 'die') return false;
+    this.hp -= dmg;
+    this.flash = 1;
+    const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, l = Math.hypot(dx, dz) || 1, push = this.elite ? 1 : 6;
+    this.kb.set((dx / l) * push, (dz / l) * push);
+    this.ctx.fx.burst('leaf', this.pos.x, this.pos.y + 0.4, this.pos.z, 5, { color: 0x4a5a80, speed: 2.4, up: 2 });
+    if (this.hp <= 0) { this.set('die'); this.ctx.sfx('enemyDie', this.pos, 1, this.elite ? 0.8 : 1.3); }
+    else if (!this.elite) { if (this.state !== 'rest') this.set('hurt'); }
+    else if (this.broods < 2 && this.hp <= this.maxHp * (this.broods ? 1 / 3 : 2 / 3)) { this.broods++; this.onBrood(); }
+    return true;
+  }
+}
+
 /** Boulder-backed charger: armoured in front, helpless once it has rammed something. */
 export class Beetle extends Foe {
   readonly kind = 'beetle';
@@ -940,8 +1108,13 @@ export class Enemies {
     this.list.push(f);
     return f;
   }
+  crow(x: number, z: number, sprout = false): Foe {
+    const f = new Crow(this.ctx, x, z, sprout);
+    this.list.push(f);
+    return f;
+  }
   elite(x: number, z: number, def: EliteDef): Elite {
-    const f = def.style === 'leaper' ? new MireFrog(this.ctx, x, z, true, def) : new Thornling(this.ctx, x, z, true, def);
+    const f = new { leaper: MireFrog, diver: Crow, lunger: Thornling }[def.style](this.ctx, x, z, true, def);
     this.list.push(f);
     return f;
   }
