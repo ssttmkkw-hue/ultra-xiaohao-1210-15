@@ -11,7 +11,7 @@
 //   south (+z)              south road (start 0,40)
 //
 import * as THREE from 'three';
-import { COLLECT, ELITES, WAYSTONES } from '../content/places';
+import { COLLECT, ELITES, SEQUENCES, WAYSTONES } from '../content/places';
 import { fbm2, vnoise2, ridged2, clamp, lerp, smoothstep } from '../core/noise';
 
 export const SIZE = 128;
@@ -484,9 +484,10 @@ export function lakeDistance(x: number, z: number): number {
   return lakeSdf(x, z);
 }
 
-export type Zone = 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream';
+export type Zone = 'village' | 'forest' | 'lake' | 'ruins' | 'meadow' | 'stream' | 'marsh';
 export function zoneAt(x: number, z: number): Zone {
   if (isPlateau(x, z)) return 'ruins';
+  if (marshAt(x, z) < 1.4) return 'marsh';
   if (lakeSdf(x, z) < 6) return 'lake';
   if (x > 27 && z < 22) return 'meadow';
   if (Math.abs(x - 23) < 5 && z < 26) return 'stream';
@@ -513,6 +514,8 @@ export const ECHO_SPOTS: Array<[number, number, number]> = [
 export const CHICK_SPOTS: Array<[number, number]> = [[16.2, 31.6], [-20.5, 15.8], [30.5, 15.5]];
 const CLEARED: Array<[number, number, number, number, number]> = [
   [SITES.camp.x, SITES.camp.y, 3.6, 9.5, 5], [SITES.circle.x, SITES.circle.y, 4.4, 6.4, 1.2], [SITES.ring.x, SITES.ring.y, 3.6, 8, 3],
+  // the marsh: one large clearing, so the water is never hidden by crowns
+  [-26, 38, 8.6, 12.5, 2.6], [-32.5, 38.5, 4.6, 9, 2.6], [-19.5, 38, 6, 10, 2.6], [-13.8, 38.2, 3.6, 6.5, 2.6], [-17.5, 44.5, 1, 7.5, 3],
   ...ECHO_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 1.5, 6.0, 4.2]),
   ...CHICK_SPOTS.map(([x, z]): [number, number, number, number, number] => [x, z, 0.8, 5.2, 3.8]),
   // content sites keep themselves readable: an arena without crowns for named foes, a gap around waystones and quest objects
@@ -522,11 +525,48 @@ const CLEARED: Array<[number, number, number, number, number]> = [
 ];
 export const cleared = (x: number, z: number, tree = false) => CLEARED.some(([cx, cz, r, rt, south]) => Math.hypot(x - cx, z - cz - (tree ? south : 0)) < (tree ? rt : r));
 
+// ---------------------------------------------------------------- the firefly marsh
+/** Shallow, fully wadeable basin in the south-west woods. x, z = centre, rx / rz = half axes. */
+export const MARSH = { x: -26, z: 38.2, rx: 9.6, rz: 8 };
+/** dry humps standing out of the water: x, z, radius */
+export const HUMMOCKS: Array<[number, number, number]> = [
+  [-26, 38.8, 2.5], [-24.4, 34.8, 1.2], [-15, 37.4, 3.4], [-21.6, 38.7, 0.9], [-29.6, 38.7, 0.8], [-20.2, 43.2, 1.1], [-30.4, 43.2, 1.0],
+  ...Object.values(SEQUENCES).flatMap((s) => s.nodes).map((n): [number, number, number] => [n.at[0], n.at[1], 1.35]),
+];
+/** 0 in the middle, 1 at the waterline, > 1 outside */
+export function marshAt(x: number, z: number): number {
+  return Math.hypot((x - MARSH.x) / MARSH.rx, (z - MARSH.z) / MARSH.rz) + (fbm2(x * 0.16 + 2, z * 0.16 + 6, 3, 63) - 0.5) * 0.34;
+}
+/**
+ * Digs the marsh. Runs after the nature scatter (whose random sequence reads the height field, so carving earlier would
+ * move every tree in the valley) and before the terrain, the water and the grass are built.
+ */
+export function carveMarsh() {
+  build();
+  for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) {
+    const x = -HALF + i * HRES, z = -HALF + j * HRES;
+    if (Math.abs(x - MARSH.x) > MARSH.rx * 1.7 || Math.abs(z - MARSH.z) > MARSH.rz * 1.7) continue;
+    const m = marshAt(x, z), idx = j * HN + i;
+    if (m > 1.36) continue;
+    let bed = WATER - 0.3 + (fbm2(x * 0.32, z * 0.32, 3, 65) - 0.5) * 0.34 + smoothstep(0.72, 1.06, m) * 0.85;
+    for (const [hx, hz, r] of HUMMOCKS) bed = Math.max(bed, lerp(WATER + 0.42, WATER - 0.6, smoothstep(r * 0.62, r * 1.35, Math.hypot(x - hx, z - hz) + (fbm2(x * 0.55, z * 0.55, 2, 67) - 0.5) * r * 0.7)));
+    H[idx] = lerp(bed, H[idx], smoothstep(1.04, 1.36, m));
+  }
+  for (let j = 0; j < CN; j++) for (let i = 0; i < CN; i++) {
+    const x = -HALF + (i + 0.5) * CRES, z = -HALF + (j + 0.5) * CRES;
+    if (Math.abs(x - MARSH.x) > MARSH.rx * 1.5 || Math.abs(z - MARSH.z) > MARSH.rz * 1.5) continue;
+    fForest[j * CN + i] *= smoothstep(0.95, 1.3, marshAt(x, z)) * 0.85 + 0.15;
+  }
+}
+
 /** Trodden earth at the later sites. Call after the nature scatter (which reads the path map) and before the terrain is baked. */
 export function wearSites() {
   build();
   const wear: Array<[number, number, number, number]> = [
     [SITES.camp.x, SITES.camp.y, 1.7, 0.95], [SITES.camp.x - 1.6, SITES.camp.y - 0.2, 0.9, 0.7], [SITES.circle.x, SITES.circle.y + 0.4, 2.0, 0.62], [SITES.ring.x, SITES.ring.y, 1.0, 0.45],
+    [MARSH.x + 11, MARSH.z - 0.6, 1.8, 0.7],
+    // the trodden way in from the south road
+    ...[[-1.6, 38.6], [-3.2, 39.3], [-4.9, 39.6], [-6.6, 39.5], [-8.3, 39.2], [-10.0, 38.8], [-11.6, 38.4]].map(([x, z]): [number, number, number, number] => [x, z, 0.75, 0.62]),
   ];
   for (const [cx, cz, r, v] of wear) {
     const rr = Math.ceil((r + 2) / CRES), ci = Math.round((cx + HALF) / CRES), cj = Math.round((cz + HALF) / CRES);

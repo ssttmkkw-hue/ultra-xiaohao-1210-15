@@ -21,6 +21,8 @@ const angDiff = (a: number, b: number) => {
 export interface PlayerEvents {
   swing(combo: number): void;
   roll(): void;
+  /** the thrust out of a roll begins */
+  dash(): void;
   footstep(): void;
   /** the hero is walking into a dynamic collider */
   touch(d: DynCollider, dirX: number, dirZ: number, dt: number): void;
@@ -53,12 +55,17 @@ export class Player {
   speedMul = 1;
   rollCdCut = 0;
   hurtInvuln = 1.2;
+  /** > 0: attacking out of a roll becomes a dashing thrust with this much extra power */
+  dash = 0;
+  /** the current swing is that thrust */
+  dashing = false;
   /** pose held while under scripted control (fishing, sitting) */
   pose: Anim | null = null;
   poseT = 0;
   speed = 0;
   private buffered = false;
   private rollCd = 0;
+  private sinceRoll = 9;
   private rollDir = new THREE.Vector2();
   private knock = new THREE.Vector2();
   private anim: Anim = 'none';
@@ -129,6 +136,14 @@ export class Player {
     }
     return true;
   }
+  /** a ward caught the fall: back on the feet, briefly untouchable */
+  rescue(health: number) {
+    this.health = Math.min(this.maxHealth, health);
+    this.state = 'hurt';
+    this.stateT = 0;
+    this.stateDur = 0.38;
+    this.invuln = 2.2;
+  }
   revive() {
     this.health = this.maxHealth;
     this.state = 'free';
@@ -166,10 +181,20 @@ export class Player {
       this.stateT = 0;
       this.stateDur = ATTACK_DUR[n];
       this.buffered = false;
+      this.dashing = false;
       this.swingId++;
       if (turnTarget !== null) this.facing = turnTarget;
       this.ev.swing(n);
     };
+    const startDash = () => {
+      startAttack(0);
+      this.dashing = true;
+      this.stateDur = 0.46;
+      this.sinceRoll = 9;
+      this.invuln = Math.max(this.invuln, 0.24);
+      this.ev.dash();
+    };
+    this.sinceRoll += dt;
     const startRoll = () => {
       this.state = 'roll';
       this.stateT = 0;
@@ -184,7 +209,7 @@ export class Player {
     switch (this.state) {
       case 'free':
         targetVX = mx * maxSpeed; targetVZ = mz * maxSpeed;
-        if (wantAttack) startAttack(0);
+        if (wantAttack) { if (this.dash && this.sinceRoll < 0.22) startDash(); else startAttack(0); }
         else if (wantRoll && this.rollCd <= 0) startRoll();
         break;
       case 'attack': {
@@ -193,9 +218,9 @@ export class Player {
         animT = t;
         // a short committed lunge
         const f = this.forward;
-        const lunge = (t > 0.12 && t < 0.42 ? 1 : 0) * (this.combo === 2 ? 4.4 : 3.0) * (1 - this.wade * 0.4);
+        const lunge = (t > 0.12 && t < 0.42 ? 1 : 0) * (this.dashing ? 13 : this.combo === 2 ? 4.4 : 3.0) * (1 - this.wade * 0.4);
         targetVX = f.x * lunge; targetVZ = f.z * lunge; accel = 60;
-        const [a0, a1] = this.combo === 2 ? [0.16, 0.62] : [0.2, 0.55];
+        const [a0, a1] = this.combo === 2 ? [0.16, 0.62] : this.dashing ? [0.1, 0.6] : [0.2, 0.55];
         this.swordActive = t >= a0 && t <= a1;
         if (wantAttack) this.buffered = true;
         turnTarget = t < 0.15 ? turnTarget : null;
@@ -213,7 +238,8 @@ export class Player {
         targetVX = this.rollDir.x * sp; targetVZ = this.rollDir.y * sp; accel = 90;
         turnTarget = Math.atan2(this.rollDir.x, this.rollDir.y); turnSpeed = 30;
         if (wantAttack) this.buffered = true;
-        if (t >= 1) { this.state = 'free'; if (this.buffered) startAttack(0); }
+        if (this.dash && this.buffered && t > 0.62) startDash();
+        else if (t >= 1) { this.state = 'free'; this.sinceRoll = 0; if (this.buffered) startAttack(0); }
         break;
       }
       case 'hurt':

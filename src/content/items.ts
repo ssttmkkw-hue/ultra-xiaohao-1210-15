@@ -8,14 +8,19 @@ export const ITEMS: Record<string, ItemDef> = {
   // materials
   mint: { name: '山薄荷', desc: '揉碎了有清凉的气味。调药的底子。', kind: 'material', sell: 1, icon: leaf('#86c98a', '#3f7a52') },
   shroom: { name: '林菇', desc: '长在树根旁的褐色菌子，煮过才能入口。', kind: 'material', sell: 1, icon: '<path d="M13 17h6l1 10c-2 1.500-6 1.500-8 0z" fill="#f0e4c8" stroke="#5a4028" stroke-width="1.200"/><path d="M4 17C5 9 10 5 16 5s11 4 12 12c-7 2-17 2-24 0z" fill="#a8703f" stroke="#5a4028" stroke-width="1.200"/>' },
+  lotus: { name: '莲子', desc: '萤沼浅水里的莲蓬，剥开是清甜的莲子。', kind: 'material', sell: 1, icon: '<path d="M15 18c-1 4-1 7-3 11" stroke="#4f7a4c" stroke-width="2" fill="none"/><path d="M5 12c1 6 5 9 11 9s10-3 11-9z" fill="#7fae6a" stroke="#35553a" stroke-width="1.200"/><ellipse cx="16" cy="12" rx="11" ry="5" fill="#a9cf86" stroke="#35553a" stroke-width="1.200"/><g fill="#4f7a4c"><circle cx="11" cy="12" r="1.500"/><circle cx="16" cy="10" r="1.500"/><circle cx="21" cy="12" r="1.500"/><circle cx="16" cy="14.500" r="1.500"/></g>' },
   // consumables
   berry: { name: '红莓', desc: '酸甜的野莓。吃下去恢复 1 片叶子。', kind: 'use', use: { heal: 1 }, sell: 1, icon: '<path d="M16 5c-1 4-5 6-6 9M16 5c2 4 5 5 6 10" stroke="#4f7a3c" stroke-width="1.600" fill="none"/><circle cx="10" cy="19" r="5.500" fill="#d8483a" stroke="#6a1c18"/><circle cx="21.500" cy="20" r="6" fill="#e2553f" stroke="#6a1c18"/><circle cx="19.500" cy="18" r="1.500" fill="#ffd9c8"/>' },
   salve: { name: '薄荷药膏', desc: '恢复 3 片叶子。战斗里也来得及用。', kind: 'use', use: { heal: 3 }, sell: 2, icon: jar('#9fd8a0', '#d9b25a') },
   tea: { name: '疾风茶', desc: '脚步轻快 25%，持续 45 秒。', kind: 'use', use: { speed: { mul: 1.25, sec: 45 } }, sell: 3, icon: '<path d="M6 13h17v7c0 5-3 7-8.500 7S6 25 6 20z" fill="#e9dcc0" stroke="#5a4028" stroke-width="1.200"/><path d="M23 15c5-1 5 7 0 7" fill="none" stroke="#5a4028" stroke-width="1.600"/><path d="M11 10c-2-3 2-3 0-6M17 10c-2-3 2-3 0-6" stroke="#bfe8dc" stroke-width="1.500" fill="none" stroke-linecap="round"/>' },
   tonic: { name: '石肤汤', desc: '替你挡下接下来的 2 次伤害。', kind: 'use', use: { shield: 2 }, sell: 3, icon: jar('#b9b2a2', '#7a8088') },
   jam: { name: '林莓果酱', desc: '麦朵的手艺。叶子全部恢复。', kind: 'use', use: { heal: 99 }, sell: 5, icon: jar('#c8402f', '#f0e6d2') },
+  porridge: { name: '莲子羹', desc: '恢复 2 片叶子，并替你挡下 1 次伤害。', kind: 'use', use: { heal: 2, shield: 1 }, sell: 2, icon: '<path d="M4 15h24c0 8-5 12-12 12S4 23 4 15z" fill="#7fa6a0" stroke="#2f4a48" stroke-width="1.200"/><ellipse cx="16" cy="15" rx="12" ry="4" fill="#f4ecd4" stroke="#2f4a48" stroke-width="1.200"/><circle cx="12" cy="15" r="1.600" fill="#cfe0a0"/><circle cx="18" cy="14" r="1.600" fill="#cfe0a0"/><circle cx="20" cy="16.500" r="1.400" fill="#d8483a"/>' },
+  // wards: nothing to press, they step in by themselves
+  ember: { name: '续光萤露', desc: '带在身上就好。倒下的时候它会亮起来，还你 3 片叶子。', kind: 'ward', rescue: 3, sell: 3, icon: '<path d="M12 5h8v4l3 4v11c0 2-2 4-4 4h-6c-2 0-4-2-4-4V13l3-4z" fill="#38584e" stroke="#1c2c28" stroke-width="1.200"/><path d="M12 3h8v3h-8z" fill="#b98f55"/><circle cx="16" cy="19" r="5" fill="#d8ff7a"/><circle cx="16" cy="19" r="2.400" fill="#fdffe0"/>' },
   // keepsakes
   charm: { name: '荆环护符', desc: '老荆棘褪下的一圈硬刺。每隔 25 秒替你挡下一次伤害。', kind: 'key', passive: { guardEvery: 25 }, icon: '<circle cx="16" cy="17" r="8.500" fill="none" stroke="#8a6a3c" stroke-width="3.600"/><path d="M16 8V3M24 13l4-3M24 22l4 3M16 26v4M8 22l-4 3M8 13l-4-3" stroke="#8a6a3c" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="17" r="3" fill="#8ff0d8"/>' },
+  tassel: { name: '流萤剑穗', desc: '翻滚时按下挥剑，化作一道萤光突刺，威力 +1。', kind: 'key', passive: { dash: 1 }, icon: '<path d="M8 4c6 0 8 4 8 9" stroke="#b98f55" stroke-width="2.200" fill="none"/><circle cx="16" cy="14" r="3.400" fill="#d8ff7a" stroke="#4a6a2a"/><path d="M13 17h6l2 11h-2l-1-5-1 6h-2l-1-6-1 5h-2z" fill="#5fae7a" stroke="#27523a" stroke-width="1"/>' },
   badge: { name: '守灯人的徽记', desc: '阿禾家传的铜徽。买东西便宜两成。', kind: 'key', passive: { discount: 0.2 }, icon: '<circle cx="16" cy="16" r="11" fill="#d9b25a" stroke="#5a4028" stroke-width="1.400"/><path d="M16 7l3 6h-6zM12.500 14h7l1.500 9h-10z" fill="#5a4028"/><circle cx="16" cy="18.500" r="2" fill="#ffe9a0"/>' },
 };
 
@@ -30,6 +35,13 @@ export const SERVICES: ServiceDef[] = [
       { make: 'salve', from: [{ item: 'mint', n: 2 }] },
       { make: 'tea', from: [{ item: 'mint', n: 1 }, { item: 'shroom', n: 1 }] },
       { make: 'tonic', from: [{ item: 'shroom', n: 2 }, { item: 'berry', n: 1 }] },
+    ],
+  },
+  {
+    npc: 'keeper', label: '沼边小灶', needs: { done: ['glowflies'] },
+    craft: [
+      { make: 'porridge', from: [{ item: 'lotus', n: 1 }, { item: 'berry', n: 1 }] },
+      { make: 'ember', from: [{ item: 'lotus', n: 2 }, { item: 'mint', n: 1 }] },
     ],
   },
 ];

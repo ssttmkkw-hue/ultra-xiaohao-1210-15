@@ -778,7 +778,7 @@ export const DEV: Record<string, () => THREE.Object3D> = {
       mk((t) => ({ action: 'die', actionT: t % 1 })),
     ], 0.95);
   },
-  villagers: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), () => ({})] as [Character, () => Partial<CharacterInput>]), 0.8),
-  villagersTalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), (t: number) => ({ action: 'talk' as Action, actionT: (t * 0.3) % 1 })] as [Character, (t: number) => Partial<CharacterInput>]), 0.8),
-  villagersWalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant'] as VillagerKind[]).map((k) => [createVillager(k), () => ({ speed: 1.2, maxSpeed: 3 })] as [Character, () => Partial<CharacterInput>]), 0.8),
+  villagers: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant', 'keeper'] as VillagerKind[]).map((k) => [createVillager(k), () => ({})] as [Character, () => Partial<CharacterInput>]), 0.8),
+  villagersTalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant', 'keeper'] as VillagerKind[]).map((k) => [createVillager(k), (t: number) => ({ action: 'talk' as Action, actionT: (t * 0.3) % 1 })] as [Character, (t: number) => Partial<CharacterInput>]), 0.8),
+  villagersWalk: () => lineup((['elder', 'baker', 'smith', 'child', 'fisher', 'herbalist', 'merchant', 'keeper'] as VillagerKind[]).map((k) => [createVillager(k), () => ({ speed: 1.2, maxSpeed: 3 })] as [Character, () => Partial<CharacterInput>]), 0.8),
 };

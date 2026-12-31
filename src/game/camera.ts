@@ -7,7 +7,7 @@ import type { Stage } from '../render/stage';
 import { clamp, lerp } from '../core/noise';
 import { Zone } from '../world/layout';
 
-const ZONE_DIST: Record<Zone, number> = { village: 25, forest: 25.5, lake: 29, ruins: 28, meadow: 27, stream: 26 };
+const ZONE_DIST: Record<Zone, number> = { village: 25, forest: 25.5, lake: 29, ruins: 28, meadow: 27, stream: 26, marsh: 27 };
 
 export interface Shot {
   target: THREE.Vector3;

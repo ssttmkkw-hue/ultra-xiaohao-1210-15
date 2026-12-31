@@ -45,7 +45,14 @@ export interface RestSpot {
   pos: THREE.Vector3;
   camp: boolean;
 }
+export interface PlaceOpts { y?: number; sink?: number; scale?: number; occlude?: number; noCollide?: boolean; lightLevel?: number }
+export interface Placed { built: Built; anchor(name: string): THREE.Vector3; lights: LightRef[]; group: THREE.Group }
 export interface World {
+  /** put a generated prop into the world: collision, lights, smoke and ground occlusion included */
+  place(b: Built, x: number, z: number, rot?: number, o?: PlaceOpts): Placed;
+  updates: Array<(t: number, dt: number) => void>;
+  /** switches for SCENERY entries (content/places.ts), by id */
+  scenery: Record<string, (on: boolean) => void>;
   group: THREE.Group;
   lights: LightRef[];
   lanterns: Lantern[];
@@ -86,8 +93,7 @@ export function buildWorld(physics: Physics): World {
   const lanterns: Lantern[] = [];
   const braziers: Brazier[] = [];
 
-  interface PlaceOpts { y?: number; sink?: number; scale?: number; occlude?: number; noCollide?: boolean; lightLevel?: number }
-  const place = (b: Built, x: number, z: number, rot = 0, o: PlaceOpts = {}) => {
+  const place = (b: Built, x: number, z: number, rot = 0, o: PlaceOpts = {}): Placed => {
     const y = o.y ?? heightAt(x, z) - (o.sink ?? 0);
     b.group.position.set(x, y, z);
     b.group.rotation.y = rot;
@@ -514,6 +520,7 @@ export function buildWorld(physics: Physics): World {
   const weight = (l: LightRef, restore: number) => l.level * (l.restoreOnly ? restore : 1);
 
   return {
+    place, updates, scenery: {},
     group, lights, lanterns, braziers, signs, smoke, spots, potSpots, plates,
     puzzle: { origin: new THREE.Vector2(px, pz), cell: CELL },
     gate: {

@@ -189,6 +189,8 @@ float gSurfH = 0.5; float gWet = 0.0; float gCaust = 0.0; float gRough = 0.95;`,
   float sw = smoothstep(0.42, 0.12, rel + (s.a - 0.5) * 0.3 + (nB.r - 0.5) * 0.2);
   vec3 sand = s.rgb * mix(vec3(1.0), vec3(0.8, 0.86, 0.82), smoothstep(0.0, -1.4, rel));
   sand = mix(sand, sand * vec3(0.55, 0.75, 0.6), smoothstep(-0.5, -2.2, rel) * 0.8);
+  // the only low water in the west is the marsh: dark mud and moss instead of a pale beach
+  sand = mix(sand, mix(d.rgb * vec3(0.62, 0.56, 0.42), grass * vec3(0.55, 0.66, 0.45), smoothstep(0.4, 0.7, nB.g)), smoothstep(-9.0, -13.0, xz.x));
   col = mix(col, mix(sand, rock * 0.85, rw * 0.6), sw);
   h = mix(h, s.a, sw);
   gWet = smoothstep(0.16, 0.02, rel) * sw;

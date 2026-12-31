@@ -43,6 +43,8 @@ export interface WaterOpts {
   deep?: number;
   flowScale?: number;
   clarity?: number;
+  /** strength of the lapping white edge */
+  foam?: number;
 }
 
 export function waterMaterial(o: WaterOpts): THREE.MeshStandardMaterial {
@@ -54,7 +56,7 @@ export function waterMaterial(o: WaterOpts): THREE.MeshStandardMaterial {
     uLevel: { value: o.level }, uFlat: { value: o.flatDepth ?? 0 }, uWorldSize: { value: SIZE }, uHN: { value: HN },
     uShallow: { value: new THREE.Color(o.shallow ?? PAL.waterShallow) }, uDeep: { value: new THREE.Color(o.deep ?? PAL.waterDeep) },
     uRipples: { value: ripples }, uFlowScale: { value: o.flowScale ?? 1 }, uClarity: { value: o.clarity ?? 1 },
-    uGlow: { value: 0 },
+    uGlow: { value: 0 }, uFoam: { value: o.foam ?? 1 },
   };
   mat.userData.u = u;
   mat.onBeforeCompile = (sh) => {
@@ -68,7 +70,7 @@ export function waterMaterial(o: WaterOpts): THREE.MeshStandardMaterial {
         `#include <common>
 varying vec3 vWPos;
 uniform sampler2D tHeight, tFlow, tWaterN, uNoiseTex;
-uniform float uLevel, uFlat, uWorldSize, uHN, uTime, uFlowScale, uClarity, uRestore, uGlow;
+uniform float uLevel, uFlat, uWorldSize, uHN, uTime, uFlowScale, uClarity, uRestore, uGlow, uFoam;
 uniform vec3 uShallow, uDeep;
 uniform vec4 uRipples[${MAX_RIPPLES}];
 vec3 gWN = vec3(0.0, 1.0, 0.0); float gFoam = 0.0;`,
@@ -116,7 +118,7 @@ vec3 gWN = vec3(0.0, 1.0, 0.0); float gFoam = 0.0;`,
   float fn = texture2D(uNoiseTex, xz * 0.31 - flow * uTime * 0.25).r;
   float fn2 = texture2D(uNoiseTex, xz * 0.9 + vec2(uTime * 0.02)).a;
   float lap = sin(uTime * 1.1 + xz.x * 1.9 + xz.y * 1.4) * 0.025;
-  float shore = smoothstep(0.13 + fn * 0.1 + lap, 0.02 + lap, depth) * (0.55 + fn2 * 0.45);
+  float shore = smoothstep(0.13 + fn * 0.1 + lap, 0.02 + lap, depth) * (0.55 + fn2 * 0.45) * uFoam;
   // streaks stretched along the current
   vec2 fd = fs > 1e-3 ? flow / fs : vec2(0.0, 1.0);
   // (flow-advected noise, blurred along the current: no dependence on absolute position, so the
@@ -169,6 +171,7 @@ export function buildWater(): THREE.Group {
     return m;
   };
   plane(10, 56, -27, 58, WATER, waterMaterial({ level: WATER }));
+  plane(-40, -10, 24, 53, WATER, waterMaterial({ level: WATER, shallow: 0x7fa07a, deep: 0x1d4a44, clarity: 0.55, foam: 0.35 })); // the marsh: green, tea-dark
   plane(16, 34, -64, -21.5, WATER_UP, waterMaterial({ level: WATER_UP, flowScale: 1.4 }));
   return g;
 }

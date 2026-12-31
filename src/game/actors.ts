@@ -7,6 +7,7 @@ import {
   createThornling, createSporecap, createSporeBall, createGuardian,
 } from './creatures';
 import { createBeetle } from './beetle';
+import { createMireFrog } from './mirefrog';
 import type { DynCollider } from './physics';
 import { clamp } from '../core/noise';
 import { heightAt, waterDepthAt, WATER } from '../world/layout';
@@ -265,6 +266,9 @@ export abstract class Foe {
   abstract hit(dmg: number, fromX: number, fromZ: number): boolean;
 }
 
+/** a named foe, whatever its style of fighting */
+export interface Elite extends Foe { readonly maxHp: number; onBrood: () => void }
+
 export class Thornling extends Foe {
   readonly kind: FoeKind;
   readonly maxHp: number;
@@ -447,6 +451,169 @@ class Sporecap extends Foe {
     this.flash = 1;
     this.ctx.fx.burst('glow', this.pos.x, this.pos.y + 0.6, this.pos.z, 6, { color: 0xd8b6f0, speed: 2, up: 1.5, size: 0.1, life: 0.5 });
     if (this.hp <= 0) { this.set('die'); this.ctx.sfx('enemyDie', this.pos, 1, 0.8); this.ctx.physics.removeDynamic(this.dyn); } else this.set('hurt');
+    return true;
+  }
+}
+
+/** Jumper of the marsh. The spot it will land on is marked from the moment it squats, so stepping aside always works. */
+export class MireFrog extends Foe {
+  readonly kind: FoeKind;
+  readonly maxHp: number;
+  onBrood: () => void = () => {};
+  private broods = 0;
+  private chain = 0;
+  private pause = rand(0.6, 1.8);
+  private from = new THREE.Vector3();
+  private to = new THREE.Vector3();
+  private ring = new THREE.Group();
+  private fill: THREE.Mesh;
+  private edge: THREE.Mesh;
+  private lift = 0;
+  constructor(ctx: Ctx, x: number, z: number, sprout = false, private elite?: EliteDef) {
+    super(ctx);
+    this.kind = elite ? 'elite' : 'mirefrog';
+    this.cr = createMireFrog(!!elite);
+    this.pos.set(x, this.ground(x, z), z);
+    this.home.copy(this.pos);
+    const s = elite?.scale ?? 1;
+    this.radius = 0.38 * s;
+    this.cr.group.scale.setScalar(s);
+    this.hp = this.maxHp = elite?.hp ?? 3;
+    this.facing = rand(0, TAU);
+    const mat = (o: number) => new THREE.MeshBasicMaterial({ color: 0xffb648, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+    this.fill = new THREE.Mesh(new THREE.RingGeometry(0.001, 1, 36, 5).rotateX(-Math.PI / 2), mat(0.34));
+    this.edge = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), mat(0.95));
+    this.ring.add(this.fill, this.edge);
+    this.ring.visible = false;
+    this.fill.renderOrder = this.edge.renderOrder = 7;
+    this.fill.frustumCulled = this.edge.frustumCulled = false;
+    ctx.root.add(this.cr.group, this.ring);
+    if (sprout) this.set('spawn');
+  }
+  /** it floats: never lower than just under the surface */
+  private ground(x: number, z: number) { return Math.max(this.ctx.physics.groundY(x, z), WATER - 0.1); }
+  /** the last jump of an elite's chain is the heavy one */
+  private get heavy() { return !!this.elite && this.chain === 1; }
+  private get blast() { return this.elite ? (this.heavy ? 2.5 : 1.75) : 1.0; }
+  private aim() {
+    const { physics } = this.ctx, { dx, dz, d } = this.toPlayer();
+    let k = Math.min(1, (this.elite ? 7.5 : 4.6) / Math.max(d, 0.01));
+    // the first standable point on the way back from the hero
+    for (; k > 0.05; k -= 0.1) if (!physics.blocked(this.pos.x + dx * k, this.pos.z + dz * k, 0.3)) break;
+    this.to.set(this.pos.x + dx * k, 0, this.pos.z + dz * k);
+    this.to.y = this.ground(this.to.x, this.to.z);
+  }
+  /** lay a unit disc over ground and water at the landing spot, so no hummock swallows part of the mark */
+  private drape(m: THREE.Mesh, r: number) {
+    const p = m.geometry.attributes.position as THREE.BufferAttribute, flat = (m.userData.flat ??= (p.array as Float32Array).slice()) as Float32Array, ph = this.ctx.physics;
+    for (let i = 0; i < p.count; i++) { const x = this.to.x + flat[i * 3] * r, z = this.to.z + flat[i * 3 + 2] * r; p.setXYZ(i, x, Math.max(ph.groundY(x, z), WATER) + 0.09, z); }
+    p.needsUpdate = true;
+  }
+  private splash(n: number) {
+    const { ctx, pos } = this, wet = waterDepthAt(pos.x, pos.z) > 0.04;
+    if (wet) { addRipple(pos.x, pos.z, n); ctx.fx.burst('drop', pos.x, WATER + 0.1, pos.z, Math.round(9 * n), { color: 0xdff6f2, speed: 2.2 * n, up: 3 }); }
+    else ctx.fx.burst('dust', pos.x, pos.y + 0.1, pos.z, Math.round(6 * n), { color: 0x9a9070, speed: 2 * n, up: 0.7, size: 0.5 });
+    ctx.sfx(wet ? 'splash' : 'enemyHop', pos, Math.min(1, 0.6 * n), 0.8);
+  }
+  update(dt: number) {
+    const { ctx, elite } = this, { player } = ctx;
+    this.t += dt;
+    this.time += dt;
+    const { dx, dz, d } = this.toPlayer();
+    if (d > 45) { this.ring.visible = false; return; }
+    const homeP = Math.hypot(player.pos.x - this.home.x, player.pos.z - this.home.z);
+    const aggro = d < (elite ? 9 : 6) && homeP < (elite ? 12 : 9) && player.state !== 'dead' && !player.locked;
+    let st = this.t, anim = this.state;
+    const upT = elite ? (this.heavy ? 1.05 : 0.75) : 0.7, airT = elite ? 0.72 : 0.6;
+    this.lift = 0;
+    switch (this.state) {
+      case 'spawn': st = Math.min(1, this.t / 0.7); if (this.t < dt * 2) this.splash(1.4); if (this.t >= 0.7) this.set('idle'); break;
+      case 'idle':
+        if (aggro) {
+          this.facing = turnTo(this.facing, Math.atan2(dx, dz), dt * 6);
+          if (this.t > this.pause) { this.chain = elite?.chain ?? 1; this.set('windup'); ctx.sfx('frog', this.pos, 1, elite ? 0.45 : 0.7); }
+        } else if (this.t > this.pause) {
+          const back = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z) > 2.4, a = rand(0, TAU), r = back ? 0 : rand(0.6, 1.4);
+          this.to.set(this.home.x + Math.cos(a) * r, 0, this.home.z + Math.sin(a) * r);
+          this.pause = rand(2, 4.5);
+          if (!ctx.physics.blocked(this.to.x, this.to.z, 0.3)) {
+            const hx = this.to.x - this.pos.x, hz = this.to.z - this.pos.z, hl = Math.hypot(hx, hz), k = Math.min(1, 1.8 / Math.max(0.01, hl));
+            this.to.set(this.pos.x + hx * k, 0, this.pos.z + hz * k);
+            this.from.copy(this.pos);
+            this.facing = Math.atan2(hx, hz);
+            this.set('hop');
+          } else this.t = 0;
+        }
+        break;
+      case 'hop': {
+        st = Math.min(1, this.t / 0.5);
+        this.pos.x = THREE.MathUtils.lerp(this.from.x, this.to.x, st); this.pos.z = THREE.MathUtils.lerp(this.from.z, this.to.z, st);
+        this.lift = Math.sin(st * Math.PI) * 0.45;
+        if (st >= 1) { this.set('idle'); if (d < 14) this.splash(0.5); }
+        break;
+      }
+      case 'windup': {
+        st = Math.min(1, this.t / upT);
+        // follows the hero for the first half, then the mark stays put: that is the moment to walk out of it
+        if (st < 0.5 || this.t <= dt) { this.aim(); this.facing = turnTo(this.facing, Math.atan2(this.to.x - this.pos.x, this.to.z - this.pos.z), dt * 12); }
+        if (st >= 1) { this.from.copy(this.pos); this.set('leap'); ctx.sfx('enemyHop', this.pos, 1, elite ? 0.6 : 0.9); this.splash(0.7); }
+        break;
+      }
+      case 'leap': {
+        st = Math.min(1, this.t / airT);
+        this.pos.x = THREE.MathUtils.lerp(this.from.x, this.to.x, st); this.pos.z = THREE.MathUtils.lerp(this.from.z, this.to.z, st);
+        this.lift = Math.sin(st * Math.PI) * (elite ? 3.0 : 1.9);
+        if (st >= 1) {
+          const r = this.blast;
+          this.lift = 0;
+          this.splash(elite ? (this.heavy ? 2.4 : 1.7) : 1);
+          if (elite) { ctx.sfx('guardianSlam', this.pos, this.heavy ? 0.9 : 0.5, 1.2); if (d < 16) ctx.cam.shake(this.heavy ? 0.55 : 0.3); }
+          if (Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z) < r) ctx.damagePlayer(1, this.pos.x, this.pos.z, elite ? 8 : 5.5);
+          if (--this.chain > 0) { this.set('windup'); ctx.sfx('frog', this.pos, 1, 0.5); } else this.set('rest');
+        }
+        break;
+      }
+      case 'rest':
+        if (this.t > (elite?.rest ?? 1.5)) { this.set('idle'); this.pause = elite ? 0.5 : rand(0.5, 1.1); }
+        else if (Math.random() < dt * 5) ctx.fx.burst('spark', this.pos.x + rand(-0.4, 0.4), this.pos.y + 0.7 * (elite?.scale ?? 1), this.pos.z + rand(-0.3, 0.3), 1, { color: 0xfff0a8, speed: 0.5, up: 0.7, size: 0.1 });
+        break;
+      case 'hurt': st = Math.min(1, this.t / 0.3); if (this.t >= 0.3) { this.set('idle'); this.pause = 0.4; } break;
+      case 'die':
+        st = Math.min(1, this.t / 0.9);
+        if (this.t >= 1.05) {
+          this.gone = true;
+          ctx.root.remove(this.cr.group, this.ring);
+          this.splash(1.5);
+          if (elite) { ctx.drop('dew', this.pos.x, this.pos.y + 0.6, this.pos.z, elite.drop.dew); ctx.drop('heart', this.pos.x, this.pos.y + 0.6, this.pos.z, elite.drop.heart); }
+          else ctx.loot(this.pos.x, this.pos.y + 0.4, this.pos.z, 0.95);
+        }
+        break;
+    }
+    // landing mark: an outline at full size, filled up as the moment comes closer
+    const mark = this.state === 'windup' || this.state === 'leap';
+    this.ring.visible = mark;
+    if (mark) {
+      const k = this.state === 'leap' ? 1 : st * 0.75, r = this.blast;
+      this.drape(this.edge, r);
+      this.drape(this.fill, r * Math.max(0.02, k));
+    }
+    this.kb.multiplyScalar(Math.exp(-8 * dt));
+    if (this.state !== 'leap' && this.state !== 'hop' && Math.abs(this.kb.x) + Math.abs(this.kb.y) > 0.05) ctx.physics.move(this.pos, 0.3, this.kb.x * dt, this.kb.y * dt);
+    this.pos.y = this.ground(this.pos.x, this.pos.z) + this.lift;
+    this.place();
+    if (d < 34) this.cr.update({ dt, time: this.time, speed: 0, state: anim, stateT: st });
+  }
+  hit(dmg: number, fromX: number, fromZ: number) {
+    // out of reach at the top of the jump
+    if (this.state === 'die' || this.state === 'spawn' || this.lift > 0.9) return false;
+    this.hp -= dmg;
+    this.flash = 1;
+    const dx = this.pos.x - fromX, dz = this.pos.z - fromZ, l = Math.hypot(dx, dz) || 1, push = this.elite ? 1 : 5.5;
+    this.kb.set((dx / l) * push, (dz / l) * push);
+    this.ctx.fx.burst('drop', this.pos.x, this.pos.y + 0.4, this.pos.z, 6, { color: 0xbfe0a0, speed: 2.4, up: 2.2 });
+    if (this.hp <= 0) { this.set('die'); this.ctx.sfx('enemyDie', this.pos, 1, this.elite ? 0.6 : 0.85); this.ctx.sfx('frog', this.pos, 1, this.elite ? 0.5 : 0.9); }
+    else if (!this.elite && this.state !== 'leap') this.set('hurt');
+    else if (this.elite && this.broods < 2 && this.hp <= this.maxHp * (this.broods ? 1 / 3 : 2 / 3)) { this.broods++; this.onBrood(); }
     return true;
   }
 }
@@ -768,8 +935,13 @@ export class Enemies {
     this.list.push(f);
     return f;
   }
-  elite(x: number, z: number, def: EliteDef): Thornling {
-    const f = new Thornling(this.ctx, x, z, true, def);
+  mirefrog(x: number, z: number, sprout = false): Foe {
+    const f = new MireFrog(this.ctx, x, z, sprout);
+    this.list.push(f);
+    return f;
+  }
+  elite(x: number, z: number, def: EliteDef): Elite {
+    const f = def.style === 'leaper' ? new MireFrog(this.ctx, x, z, true, def) : new Thornling(this.ctx, x, z, true, def);
     this.list.push(f);
     return f;
   }

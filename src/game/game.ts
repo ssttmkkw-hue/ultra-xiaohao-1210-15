@@ -4,12 +4,13 @@ import { Stage, QUALITY, QualityName } from '../render/stage';
 import { textures } from '../art/textures';
 import { mats, G } from '../art/materials';
 import { PAL } from '../art/style';
-import { SPOT, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, wearSites, WATER } from '../world/layout';
+import { SPOT, carveMarsh, heightAt, zoneAt, Zone, pathSamples, streamPath, lakeDistance, marshAt, wearSites, WATER } from '../world/layout';
 import { buildTerrain } from '../world/terrain';
 import { Grass } from '../world/grass';
 import { buildNature } from '../world/nature';
 import { buildWater, buildWaterfall, addRipple } from '../world/water';
 import { buildWorld, World } from '../world/world';
+import { buildMarsh } from '../world/marsh';
 import { buildButterflies, buildFallingLeaves, buildMotes, buildPuffs, buildSunShafts, buildFish, PuffSource } from '../world/life';
 import { Physics, DynCollider } from './physics';
 import { Input } from './input';
@@ -33,9 +34,9 @@ const RUNE_NAMES = ['林之符', '水之符', '石之符'];
 const RUNE_DESC = ['古树守护的翠绿符文，带着新叶的气息。', '沉睡在湖心小岛的湛蓝符文，冰凉如晨露。', '遗迹机关守护的琥珀符文，沉稳而温热。'];
 const AREA: Record<Zone, [string, string] | null> = {
   village: ['苔溪村', 'Mossbrook Village'], forest: ['向阳林', 'Sunlit Woods'], lake: ['镜湖', 'Mirror Lake'],
-  ruins: ['心泉遗迹', 'Heartspring Ruins'], meadow: ['花甸', 'Blossom Meadow'], stream: null,
+  ruins: ['心泉遗迹', 'Heartspring Ruins'], meadow: ['花甸', 'Blossom Meadow'], stream: null, marsh: ['萤沼', 'Firefly Marsh'],
 };
-const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', lake: 'lake', ruins: 'ruins', meadow: 'village', stream: 'village' };
+const MUSIC: Record<Zone, MusicMood> = { village: 'village', forest: 'forest', lake: 'lake', ruins: 'ruins', meadow: 'village', stream: 'village', marsh: 'lake' };
 
 const SAVE_KEY = 'mossbrook.save';
 interface SaveData {
@@ -132,7 +133,9 @@ export class Game {
     const nature = buildNature();
     stage.scene.add(nature.group);
     this.physics.addStatics(nature.colliders);
+    carveMarsh();
     wearSites();
+    buildMarsh(this.world, this.physics);
     ui.setLoading(0.62);
     await nextFrame();
     stage.scene.add(buildTerrain());
@@ -168,6 +171,7 @@ export class Game {
     this.player = new Player(this.physics, {
       swing: (n) => { this.audio.play((['swing1', 'swing2', 'swing3'] as Sfx[])[n]); },
       roll: () => { this.audio.play('roll'); this.puff(this.player.pos, 3); },
+      dash: () => { this.audio.play('windBlade', { volume: 0.7, pitch: 1.3 }); },
       footstep: () => this.footstep(),
       touch: (d, dx, dz, dt) => { if (this.blocks.owns(d)) this.blocks.lean(d, dx, dz, dt); },
       bump: (d) => { if (this.pots.bump(d)) this.cam.shake(0.12); },
@@ -337,6 +341,7 @@ export class Game {
     this.cam.shake(0.5);
     this.stopT = Math.max(this.stopT, 0.09);
     this.fx.burst('spark', p.pos.x, p.pos.y + 0.7, p.pos.z, 8, { color: 0xfff0d0, speed: 3, up: 2 });
+    if (p.health <= 0) this.rpg.rescue();
     this.syncHud();
     if (p.health <= 0) void this.death();
     return true;
@@ -1019,7 +1024,8 @@ export class Game {
     // sword
     if (p.swordActive) {
       const fw = p.forward, spin = p.attackIndex === 2;
-      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : 1.6, cosArc: spin ? -1 : 0.2, id: p.swingId, power: (spin ? 2 + this.rpg.finisher : 1) + this.extras.power };
+      const s: Swing = { x: p.pos.x, z: p.pos.z, fx: fw.x, fz: fw.z, reach: spin ? 1.95 : p.dashing ? 1.8 : 1.6, cosArc: spin ? -1 : p.dashing ? -0.1 : 0.2, id: p.swingId, power: (spin ? 2 + this.rpg.finisher : p.dashing ? 1 + p.dash : 1) + this.extras.power };
+      if (p.dashing) this.fx.burst('glow', p.pos.x, p.pos.y + 0.6, p.pos.z, 2, { color: 0xd8ff7a, speed: 0.6, up: 0.6, size: 0.16, life: 0.6 });
       this.extras.swing(s);
       const broke = this.pots.swing(s) + this.tall.swing(s);
       const r = this.enemies.swing(s);
@@ -1086,7 +1092,7 @@ export class Game {
     for (const s of streamPath()) { const d = Math.hypot(s[0] - fo.x, s[1] - fo.z) - s[2]; if (d < sd) { sd = d; sx = s[0]; } }
     const wf = Math.hypot(SPOT.waterfall.x - fo.x, SPOT.waterfall.y - fo.z);
     this.audio.update(dt, {
-      zone: this.zone, water: clamp(1 - (sd - 1) / 13), waterfall: clamp(1 - (wf - 4) / 24), lake: clamp(1 - (lakeDistance(fo.x, fo.z) - 1) / 13),
+      zone: this.zone, water: clamp(1 - (sd - 1) / 13), waterfall: clamp(1 - (wf - 4) / 24), lake: Math.max(clamp(1 - (lakeDistance(fo.x, fo.z) - 1) / 13), clamp((1.9 - marshAt(fo.x, fo.z)) / 0.8) * 0.6),
       wind: 0.35 + 0.3 * Math.sin(this.time * 0.37) + 0.15 * Math.sin(this.time * 1.3), restore: this.restore, night: this.nightAmount, waterPan: clamp((sx - fo.x) / 12, -1, 1),
     });
   }

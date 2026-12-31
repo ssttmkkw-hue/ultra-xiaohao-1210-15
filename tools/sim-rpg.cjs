@@ -52,7 +52,7 @@ const { chromium } = require('playwright');
     await chat('merchant'); ok('no quest before the elder', !q('cargo'));
     await chat('elder'); ok('met elder', g.f.metElder);
     await chat('merchant'); step(1); ok('cargo taken + followed', q('cargo') && R.s.track === 'cargo' && R.target());
-    for (const l of R.loose) ok('parcel ' + l.i, await use(l.pos.x, l.pos.z, '捡起货箱'));
+    for (const l of R.loose.filter((x) => x.set === 'cargo')) ok('parcel ' + l.i, await use(l.pos.x, l.pos.z, '捡起货箱'));
     await chat('merchant'); ok('cargo done', q('cargo').st === 2 && R.has('salve') === 2 && R.level === 2, R.s);
 
     // --- bag: learn a talent with the menu, use an item, quick slot

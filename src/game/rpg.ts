@@ -2,18 +2,19 @@
 // It only interprets the tables in src/content/ – story and numbers never live here.
 import * as THREE from 'three';
 import type { Game } from './game';
-import type { Foe, Thornling } from './actors';
+import type { Elite, Foe } from './actors';
 import type { Cond, FoeKind, QuestDef, Stack, StepDef, TalentStat, XZ } from '../content/types';
 import { ITEMS, SERVICES } from '../content/items';
 import { QUESTS } from '../content/quests';
-import { COLLECT, ELITES, GATHER, NPCS, REGROW_SEC, RESPAWN_SEC, SPAWNS, WAYSTONES } from '../content/places';
+import { COLLECT, ELITES, GATHER, NPCS, REGROW_SEC, RESPAWN_SEC, SCENERY, SEQUENCES, SPAWNS, WAYSTONES } from '../content/places';
 import { DEFAULT_DIFFICULTY, DIFFICULTIES, FOE_XP, LEVELS, TALENTS } from '../content/growth';
 import type { MenuEntry } from '../ui/menu';
 import type { JournalData } from '../ui/ui';
-import { heightAt, waterDepthAt, zoneAt } from '../world/layout';
+import { heightAt, waterDepthAt, zoneAt, WATER } from '../world/layout';
 import { buildCrate } from '../world/buildings';
 import { buildMenhir } from '../world/ruins';
-import { FOLIAGE, finishFoliage, makeBush, makeFlowers, makeMushrooms, mushroomMat } from '../world/flora';
+import { buildLotusLamp } from '../world/marsh';
+import { FOLIAGE, finishFoliage, makeBush, makeFlowers, makeGroundCard, makeMushrooms, mushroomMat } from '../world/flora';
 import { Batch, M4 } from '../core/geo';
 import { mats } from '../art/materials';
 import { textures } from '../art/textures';
@@ -26,6 +27,8 @@ type Offer = (pos: THREE.Vector3, range: number, label: string, run: () => void 
 interface Node { item: string; label: string; pos: THREE.Vector3; group: THREE.Group; glow: THREE.Sprite; away: number }
 interface Loose { set: string; i: number; pos: THREE.Vector3; group: THREE.Group }
 interface Stone { def: (typeof WAYSTONES)[number]; pos: THREE.Vector3; gem: THREE.Mesh; mat: THREE.MeshStandardMaterial; halo: THREE.Sprite; k: number }
+interface Lamp { set: string; i: number; id: string; name: string; pos: THREE.Vector3; setLit(k: number): void; k: number }
+type Look = (typeof GATHER)[number]['look'];
 const GOLD = 0xffcf70;
 
 export class Rpg {
@@ -33,8 +36,12 @@ export class Rpg {
   private nodes: Node[] = [];
   private loose: Loose[] = [];
   private stones: Stone[] = [];
+  private lamps: Lamp[] = [];
+  /** wrong lamps touched in the current attempt; after two the guide stops being coy */
+  private slips = 0;
+  private lonelyT = 0;
   private field: Array<{ i: number; foe: Foe; gone: number }> = [];
-  private elite: { id: string; foe: Thornling } | null = null;
+  private elite: { id: string; foe: Elite } | null = null;
   private barOn = false;
   private speedT = 0;
   private speedBuff = 1;
@@ -66,18 +73,27 @@ export class Rpg {
       this.stones.push({ def, pos: p, gem, mat, halo, k: 0 });
     });
     for (const [set, c] of Object.entries(COLLECT)) c.at.forEach((at, i) => {
-      const p = this.free(at, 0.5), crate = buildCrate(40 + i).group, group = new THREE.Group(), halo = this.glow(GOLD, 2.4);
-      crate.scale.setScalar(0.72);
-      crate.rotation.y = i * 1.1;
-      halo.position.y = 0.6;
-      group.add(crate, halo);
+      const fly = c.look === 'firefly', p = this.free(at, 0.5, fly), group = new THREE.Group(), halo = this.glow(fly ? 0xd8ff7a : GOLD, 2.4);
+      const body = fly ? new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshStandardMaterial({ color: 0x2a3010, emissive: 0xd8ff7a, emissiveIntensity: 3 })) : buildCrate(40 + i).group;
+      if (fly) body.position.y = 0.8; else body.scale.setScalar(0.72);
+      body.rotation.y = i * 1.1;
+      halo.position.y = fly ? 0.8 : 0.6;
+      group.add(body, halo);
       group.position.copy(p);
       group.visible = false;
       root.add(group);
       this.loose.push({ set, i, pos: p, group });
     });
+    for (const [set, q] of Object.entries(SEQUENCES)) q.nodes.forEach((n, i) => {
+      const p = this.free(n.at, 0.5, true), l = buildLotusLamp(i + 1, n.tint);
+      l.group.position.copy(p);
+      l.setLit(0);
+      root.add(l.group);
+      physics.addStatic({ kind: 'circle', x: p.x, z: p.z, r: 0.42 });
+      this.lamps.push({ set, i, id: n.id, name: n.name, pos: p, setLit: l.setLit, k: 0 });
+    });
     GATHER.forEach((def, d) => def.at.forEach((at, i) => {
-      const p = this.free(at, 0.45), group = this.plant(def.look, d * 20 + i), glow = this.glow({ mint: 0x9ff5c0, berry: 0xff9a80, shroom: 0xffd9a0 }[def.look], 0.9);
+      const p = this.free(at, 0.45, def.wet), group = this.plant(def.look, d * 20 + i), glow = this.glow({ mint: 0x9ff5c0, berry: 0xff9a80, shroom: 0xffd9a0, lotus: 0xffd0e4 }[def.look], 0.9);
       glow.position.y = 0.55;
       group.add(glow);
       group.position.copy(p);
@@ -95,8 +111,9 @@ export class Rpg {
     s.scale.setScalar(size);
     return s;
   }
-  private plant(look: 'mint' | 'berry' | 'shroom', seed: number): THREE.Group {
+  private plant(look: Look, seed: number): THREE.Group {
     const M = mats();
+    if (look === 'lotus') { const b = new Batch(); for (const [x, z, s] of [[0, 0, 0.95], [0.5, 0.25, 0.6], [-0.35, 0.4, 0.7]]) b.add(M.plant, makeGroundCard('lilypad', s, seed + x), M4(x, 0.03, z)); b.add(M.plant, makeFlowers(1400 + seed, 'lily', 3, 0.22), M4(0, -0.12, 0, seed, 1.7)); return finishFoliage(b.build({ name: 'lotus' })); }
     if (look === 'shroom') { const b = new Batch(); b.add(mushroomMat(), makeMushrooms(1300 + seed, 1, 1.7), M4(0, 0, 0)); return b.build({ name: 'shroom' }); }
     if (look === 'mint') { const b = new Batch(); b.addBatch(makeBush(1340 + seed, 0.36, FOLIAGE.birch), M4(0, 0, 0)); b.add(M.plant, makeFlowers(1360 + seed, 'bluebell', 4, 0.3), M4(0, 0, 0)); return finishFoliage(b.build({ name: 'mint' })); }
     const g = finishFoliage(makeBush(1380 + seed, 0.62, FOLIAGE.bush).build({ name: 'berry' }));
@@ -108,11 +125,12 @@ export class Rpg {
     }
     return g;
   }
-  private free([x, z]: XZ, r = 0.4): THREE.Vector3 {
+  /** nearest open ground; `wet` also accepts wadeable water (and then floats on it) */
+  private free([x, z]: XZ, r = 0.4, wet = false): THREE.Vector3 {
     const ph = this.g.physics;
     for (let d = 0; d < 6; d += 0.4) for (let k = 0, n = Math.max(1, Math.round(d * 6)); k < n; k++) {
       const a = (k / n) * 6.283, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
-      if (ph.walkable(px, pz) && waterDepthAt(px, pz) <= 0 && !ph.blocked(px, pz, r)) return new THREE.Vector3(px, heightAt(px, pz), pz);
+      if (ph.walkable(px, pz) && (wet || waterDepthAt(px, pz) <= 0) && !ph.blocked(px, pz, r)) return new THREE.Vector3(px, wet && waterDepthAt(px, pz) > 0 ? WATER : heightAt(px, pz), pz);
     }
     return new THREE.Vector3(x, heightAt(x, z), z);
   }
@@ -122,7 +140,7 @@ export class Rpg {
     return !c || ((!c.flag || !!this.g.f[c.flag]) && (c.done ?? []).every((q) => this.s.quests[q]?.st === 2) && (c.taken ?? []).every((q) => !!this.s.quests[q]));
   }
   has(id: string) { return this.s.bag[id] ?? 0; }
-  give(l: Stack[]) { for (const { item, n } of l) this.s.bag[item] = this.has(item) + n; this.hud(); this.progress(); }
+  give(l: Stack[]) { for (const { item, n } of l) this.s.bag[item] = this.has(item) + n; this.apply(); this.hud(); this.progress(); }
   private take(l: Stack[]) { for (const { item, n } of l) { const left = this.has(item) - n; if (left > 0) this.s.bag[item] = left; else delete this.s.bag[item]; } this.hud(); }
   private enough(l: Stack[] = []) { return l.every(({ item, n }) => this.has(item) >= n); }
   private say(npc: string, lines: string[]) { const n = this.g.npcs[npc]; return this.g.talk(this.g.say(n.name, ...lines), n); }
@@ -153,7 +171,20 @@ export class Rpg {
     p.speedMul = (1 + this.stat('speed')) * (this.speedT > 0 ? this.speedBuff : 1);
     p.rollCdCut = this.stat('rollCd');
     p.hurtInvuln = this.difficulty.hurtInvuln;
+    p.dash = this.passive('dash');
     this.g.enemies.pace = this.difficulty.foePace;
+  }
+  /** strongest effect of this kind among carried keepsakes */
+  private passive(k: keyof NonNullable<(typeof ITEMS)[string]['passive']>) { return Object.keys(ITEMS).reduce((a, i) => (this.has(i) ? Math.max(a, ITEMS[i].passive?.[k] ?? 0) : a), 0); }
+  /** the hero is about to fall: a ward in the bag may catch them */
+  rescue() {
+    const id = Object.keys(ITEMS).find((k) => ITEMS[k].rescue && this.has(k)), { g } = this, p = g.player;
+    if (!id) return;
+    this.take([{ item: id, n: 1 }]);
+    p.rescue(ITEMS[id].rescue!);
+    g.audio.play('secret');
+    g.fx.burst('glow', p.pos.x, p.pos.y + 0.8, p.pos.z, 26, { color: 0xd8ff7a, speed: 2.4, up: 2.4, size: 0.16, life: 1.4 });
+    g.ui.toast(`${ITEMS[id].name}亮了起来`, this.has(id) ? `还剩 ${this.has(id)}` : '用完了');
   }
   setDifficulty(id: string) {
     this.difficulty = DIFFICULTIES.find((d) => d.id === id) ?? this.difficulty;
@@ -181,11 +212,11 @@ export class Rpg {
     this.take([{ item: id, n: 1 }]);
     this.s.quick = id;
     if (u.heal) p.health = Math.min(p.maxHealth, p.health + u.heal + this.stat('heal'));
-    if (u.speed) { this.speedBuff = u.speed.mul; this.speedT = u.speed.sec; this.apply(); }
-    if (u.shield) this.shield = u.shield;
+    if (u.speed) { this.speedBuff = u.speed.mul; this.speedT = u.speed.sec + this.stat('brew') * 15; this.apply(); }
+    if (u.shield) this.shield = Math.max(this.shield, u.shield + this.stat('brew'));
     g.audio.play('heart');
     g.fx.burst('glow', p.pos.x, p.pos.y + 0.8, p.pos.z, 10, { color: u.heal ? 0xb8f080 : u.speed ? 0x9ff5dc : 0xe0d8c0, speed: 1.1, up: 1.5 });
-    g.ui.toast(d.name, u.heal ? '' : u.speed ? `${u.speed.sec} 秒` : `挡 ${u.shield} 次`);
+    g.ui.toast(d.name, u.speed ? `${Math.round(this.speedT)} 秒` : u.shield ? `挡 ${this.shield} 次` : '');
     g.syncHud();
     this.hud();
     return true;
@@ -198,15 +229,14 @@ export class Rpg {
   quickUse() { const q = this.quick; if (this.has(q)) this.use(q); else this.g.ui.toast('手边没有能用的东西', '草药可以在野外采'); }
   /** called when a blow is about to land: true = something else took it */
   absorb(): boolean {
-    const every = Object.keys(ITEMS).reduce((a, k) => (this.has(k) && ITEMS[k].passive?.guardEvery ? ITEMS[k].passive!.guardEvery! : a), 0);
-    if (this.shield > 0) { this.shield--; this.g.ui.toast('石肤挡下了一击', this.shield ? `还剩 ${this.shield} 次` : '药效散了'); }
+    const every = this.passive('guardEvery');
+    if (this.shield > 0) { this.shield--; this.g.ui.toast('药力挡下了一击', this.shield ? `还剩 ${this.shield} 次` : '药效散了'); }
     else if (every && this.guardT <= 0) { this.guardT = every; this.g.ui.toast('护符挡下了一击'); }
     else return false;
     return true;
   }
   private priceOf(base: number) {
-    const cut = Object.keys(ITEMS).reduce((a, k) => (this.has(k) ? Math.max(a, ITEMS[k].passive?.discount ?? 0) : a), 0);
-    return Math.max(1, Math.round(base * (1 - cut)));
+    return Math.max(1, Math.round(base * (1 - this.passive('discount'))));
   }
   hud() {
     const q = this.quick, lv = this.level, lo = lv > 1 ? LEVELS[lv - 2] : 0, hi = LEVELS[lv - 1];
@@ -279,10 +309,10 @@ export class Rpg {
   // ================================================================ quests
   private def(id: string) { return QUESTS.find((q) => q.id === id); }
   private step(q: QuestDef): StepDef | null { const st = this.s.quests[q.id]; return st?.st === 1 ? q.steps[st.step] ?? null : null; }
-  private goal(s: StepDef): number { return s.kind === 'collect' ? COLLECT[s.set].at.length : 'count' in s ? s.count : 1; }
+  private goal(s: StepDef): number { return s.kind === 'collect' ? COLLECT[s.set].at.length : s.kind === 'sequence' ? SEQUENCES[s.set].order.length : 'count' in s ? s.count : 1; }
   private amount(q: QuestDef, s: StepDef): number {
     const st = this.s.quests[q.id];
-    return s.kind === 'have' ? this.has(s.item) : s.kind === 'waystones' ? this.s.stones.length : s.kind === 'collect' ? st.got.length : st.n;
+    return s.kind === 'have' ? this.has(s.item) : s.kind === 'waystones' ? this.s.stones.filter((id) => !s.among || s.among.includes(id)).length : s.kind === 'collect' || s.kind === 'sequence' ? st.got.length : st.n;
   }
   private ready(q: QuestDef) { const st = this.s.quests[q.id]; return st?.st === 1 && st.step >= q.steps.length && this.enough(q.take); }
   private stepText(q: QuestDef): string {
@@ -318,7 +348,7 @@ export class Rpg {
     for (const q of QUESTS) {
       const s = this.step(q);
       if (s?.kind === 'talk' && s.npc === key) { await this.say(key, s.lines); this.s.quests[q.id].n++; this.progress(); g.save(); return true; }
-      if (q.giver !== key || !this.ready(q)) continue;
+      if (taker(q) !== key || !this.ready(q)) continue;
       await this.say(key, q.thanks);
       this.s.quests[q.id].st = 2;
       if (this.s.track === q.id) this.s.track = 'main';
@@ -361,7 +391,7 @@ export class Rpg {
       g.save();
       return true;
     }
-    const cur = QUESTS.find((x) => x.giver === key && this.s.quests[x.id]?.st === 1);
+    const cur = QUESTS.find((x) => x.giver === key && this.s.quests[x.id]?.st === 1 && !(x.turnIn && this.ready(x)));
     if (cur && (this.turn = !this.turn)) { await this.say(key, cur.remind); return true; }
     return false;
   }
@@ -383,7 +413,7 @@ export class Rpg {
     const near = (l: Array<{ x: number; z: number }>) => l.reduce<{ x: number; z: number } | null>((a, b) => (!a || this.dist(b.x, b.z) < this.dist(a.x, a.z) ? b : a), null);
     const plant = (item: string) => near(this.nodes.filter((n) => n.item === item && n.away <= 0).map((n) => n.pos));
     const s = this.step(q);
-    if (!s) { const miss = q.take?.find((x) => this.has(x.item) < x.n); return miss ? plant(miss.item) : this.g.npcs[q.giver].pos; }
+    if (!s) { const miss = q.take?.find((x) => this.has(x.item) < x.n); return miss ? plant(miss.item) : this.g.npcs[taker(q)].pos; }
     if (s.mark) return near(s.mark.map(([x, z]) => ({ x, z })));
     switch (s.kind) {
       case 'collect': return near(this.loose.filter((l) => l.group.visible).map((l) => l.pos));
@@ -396,13 +426,21 @@ export class Rpg {
       case 'elite': return this.elite?.foe.pos ?? null;
       case 'visit': return { x: s.at[0], z: s.at[1] };
       case 'talk': return this.g.npcs[s.npc].pos;
-      case 'waystones': return near(this.stones.filter((w) => !this.s.stones.includes(w.def.id)).map((w) => w.pos));
+      case 'waystones': return near(this.stones.filter((w) => !this.s.stones.includes(w.def.id) && (!s.among || s.among.includes(w.def.id))).map((w) => w.pos));
+      case 'sequence': {
+        const l = this.lamps.filter((x) => x.set === s.set), next = SEQUENCES[s.set].order[this.s.quests[q.id].got.length];
+        // the riddle is the player's: show the place first, the answer only after two slips (or on the relaxed setting)
+        if (this.slips >= 2 || this.difficulty.id === 'easy') return l.find((x) => x.id === next)?.pos ?? null;
+        const mid = { x: l.reduce((a, x) => a + x.pos.x, 0) / l.length, z: l.reduce((a, x) => a + x.pos.z, 0) / l.length };
+        return this.dist(mid.x, mid.z) > 10 ? mid : { x: this.g.player.pos.x, z: this.g.player.pos.z };
+      }
     }
   }
 
   // ================================================================ interactions
   offers(offer: Offer) {
     for (const l of this.loose) if (l.group.visible) offer(l.pos, 1.6, COLLECT[l.set].label, () => this.pickLoose(l));
+    for (const l of this.lamps) { const c = this.riddle(l.set); if (c && !c.got.includes(l.i)) offer(l.pos, 1.6, `点亮莲灯 · ${l.name}`, () => this.touchLamp(l)); }
     for (const n of this.nodes) if (n.away <= 0) offer(n.pos, 1.3, n.label, () => this.gather(n));
     for (const w of this.stones) offer(w.pos, 1.9, this.s.stones.includes(w.def.id) ? '路石 · 远行' : '唤醒路石', () => this.touchStone(w));
   }
@@ -417,6 +455,37 @@ export class Rpg {
       if (s?.kind === 'collect' && s.set === l.set && !st.got.includes(l.i)) { st.got.push(l.i); g.ui.toast(COLLECT[l.set].toast, `${st.got.length}/${this.goal(s)}`); }
     }
     this.refresh();
+    this.progress();
+    g.save();
+  }
+  /** progress of the quest that is asking for this lamp set right now */
+  private riddle(set: string): QuestState | null {
+    for (const q of QUESTS) { const s = this.step(q); if (s?.kind === 'sequence' && s.set === set) return this.s.quests[q.id]; }
+    return null;
+  }
+  private lampLit(l: Lamp): boolean {
+    const c = this.riddle(l.set);
+    if (c) return c.got.includes(l.i);
+    return QUESTS.some((q) => { const st = this.s.quests[q.id], i = q.steps.findIndex((s) => s.kind === 'sequence' && s.set === l.set); return i >= 0 && !!st && (st.st === 2 || st.step > i); });
+  }
+  private touchLamp(l: Lamp) {
+    const { g } = this, c = this.riddle(l.set)!, q = SEQUENCES[l.set];
+    g.player.face(l.pos.x, l.pos.z);
+    g.player.act('interact', 0.5);
+    if (q.order[c.got.length] !== l.id) {
+      c.got = [];
+      this.slips++;
+      g.audio.play('uiMove', { pitch: 0.6 });
+      g.fx.burst('dust', l.pos.x, l.pos.y + 0.8, l.pos.z, 6, { color: 0x9aa89a, speed: 0.8, up: 0.8, size: 0.3 });
+      this.hud();
+      void g.talk(g.say(q.label, q.wrong)).then(() => { if (this.slips === 2) g.ui.toast('金色指引会带你去下一盏灯'); });
+      return;
+    }
+    c.got.push(l.i);
+    g.audio.play('rune', { pitch: 0.9 + c.got.length * 0.1 });
+    g.fx.burst('glow', l.pos.x, l.pos.y + 0.9, l.pos.z, 14, { color: q.nodes.find((n) => n.id === l.id)!.tint, speed: 1.4, up: 1.7, life: 1.3 });
+    g.ui.toast(`${q.label} · ${l.name}`, `${c.got.length}/${q.order.length}`);
+    if (c.got.length === q.order.length) this.slips = 0;
     this.progress();
     g.save();
   }
@@ -441,7 +510,7 @@ export class Rpg {
       p.health = p.maxHealth;
       g.syncHud();
       await g.talk(g.say(`路石 · ${w.def.name}`, ...w.def.lines));
-      g.ui.toast('路石亮了', `${s.stones.length}/${WAYSTONES.length}`);
+      g.ui.toast('路石亮了', `已亮 ${s.stones.length} 块`);
       if (s.stones.length === 2) g.ui.toast('现在可以在亮着的路石之间远行');
       this.progress();
       g.save();
@@ -475,8 +544,8 @@ export class Rpg {
     for (const l of this.loose) l.group.visible = steps.some(({ q, s }) => s?.kind === 'collect' && s.set === l.set && !this.s.quests[q.id].got.includes(l.i));
     const e = steps.find(({ s }) => s?.kind === 'elite')?.s;
     if (e?.kind === 'elite' && !this.elite && !this.g.busy) {
-      const d = ELITES[e.elite], at = this.free(d.at, 0.9), foe = this.g.enemies.elite(at.x, at.z, d);
-      foe.onBrood = () => { for (let i = 0; i < d.brood; i++) { const p = this.free([foe.pos.x + 2.4 * (i % 2 ? 1 : -1), foe.pos.z + 1.6], 0.4); this.g.enemies.thornling(p.x, p.z, true); } this.g.ui.toast('土里又钻出了小荆棘'); };
+      const d = ELITES[e.elite], at = this.free(d.at, 0.9, true), foe = this.g.enemies.elite(at.x, at.z, d);
+      foe.onBrood = () => { for (let i = 0; i < d.brood; i++) { const p = this.free([foe.pos.x + 2.4 * (i % 2 ? 1 : -1), foe.pos.z + 1.6], 0.4, true); this.g.enemies[d.style === 'leaper' ? 'mirefrog' : 'thornling'](p.x, p.z, true); } this.g.ui.toast(d.broodSay); };
       this.elite = { id: e.elite, foe };
       this.g.sfx('enemyWindup', at, 1, 0.5);
       this.g.fx.burst('dust', at.x, at.y + 0.2, at.z, 16, { color: 0x9a8a70, speed: 2.4, up: 1.4, size: 0.6 });
@@ -513,6 +582,12 @@ export class Rpg {
       w.mat.emissiveIntensity = 0.1 + w.k * 1.1;
       w.halo.material.opacity = w.k * (0.34 + 0.06 * Math.sin(t * 2.2 + w.pos.z));
     }
+    for (const l of this.lamps) { const k = this.lampLit(l) ? 1 : 0; if (Math.abs(k - l.k) > 0.002) l.setLit((l.k += (k - l.k) * Math.min(1, dt * 3))); }
+    for (const s of SCENERY) g.world.scenery[s.id]?.(this.meets(s.when));
+    // a hunt must never run dry: when nobody of the wanted kind is left, their spots fill again without the usual wait
+    const hunted = QUESTS.map((q) => this.step(q)).find((s) => s?.kind === 'defeat' && !g.enemies.list.some((f) => f.alive && (s.foe === 'any' || f.kind === s.foe)));
+    this.lonelyT = hunted ? this.lonelyT + dt : 0;
+    if (hunted?.kind === 'defeat' && this.lonelyT > 4) for (const f of this.field) if (f.foe.gone && (hunted.foe === 'any' || SPAWNS[f.i].foe === hunted.foe) && this.dist(...SPAWNS[f.i].at) > 5) { f.foe = this.spawn(f.i); f.gone = 0; }
     for (const l of this.loose) if (l.group.visible) (l.group.children[1] as THREE.Sprite).material.opacity = 0.6 + 0.2 * Math.sin(t * 3);
     for (const f of this.field) if (f.foe.gone && (f.gone += dt) > RESPAWN_SEC && this.dist(...SPAWNS[f.i].at) > 26) { f.foe = this.spawn(f.i); f.gone = 0; }
     // relaxed difficulty: leaves grow back out of combat
@@ -530,7 +605,7 @@ export class Rpg {
     if ((this.newsT -= dt) <= 0) {
       this.newsT = 0.5;
       for (const key of Object.keys(g.npcs)) {
-        const done = QUESTS.some((q) => (q.giver === key && this.ready(q)) || (() => { const s = this.step(q); return s?.kind === 'talk' && s.npc === key; })());
+        const done = QUESTS.some((q) => (taker(q) === key && this.ready(q)) || (() => { const s = this.step(q); return s?.kind === 'talk' && s.npc === key; })());
         const fresh = !!this.available(key) || g.extras.hasNews(key) || (key === 'elder' && !g.f.metElder);
         const sp = (this.news[key] ??= this.newsSprite());
         sp.visible = done || fresh;
@@ -572,6 +647,9 @@ export class Rpg {
     this.progress();
   }
 }
+
+/** who hears the report of a finished quest */
+const taker = (q: QuestDef) => q.turnIn ?? q.giver;
 
 const cache: Record<string, THREE.CanvasTexture> = {};
 function newsTex(ch: string): THREE.CanvasTexture {
